@@ -13,13 +13,16 @@ tray-manager 是一款 Windows 桌面工具。你可以从系统托盘收起和�
 
 窗口管理和托盘管理支持调整大小。列表中的长名称自动换行，选中一行可在下方查看或复制完整名称。
 
+右击托盘图标，在「外观」中选择「浅色」或「深色」。托盘与悬浮条的菜单、窗口管理、托盘管理、监控设置及规则与热键窗口会立即换色，并在下次启动时沿用。首次启动默认浅色。
+
 ### 实际界面
 
-| 主托盘菜单 | 托盘管理 |
+| 浅色 | 深色 |
 | --- | --- |
-| ![主托盘菜单](docs/images/main-menu.png) | ![托盘管理，使用测试图标](docs/images/tray-management.png) |
-
-![窗口管理，使用测试窗口](docs/images/window-management.png)
+| ![浅色主托盘菜单](docs/images/main-menu.png) | ![深色主托盘菜单](docs/images/main-menu-dark.png) |
+| ![浅色托盘管理](docs/images/tray-management.png) | ![深色托盘管理](docs/images/tray-management-dark.png) |
+| ![浅色窗口管理](docs/images/window-management.png) | ![深色窗口管理](docs/images/window-management-dark.png) |
+| ![浅色监控设置](docs/images/monitoring-settings.png) | ![深色监控设置](docs/images/monitoring-settings-dark.png) |
 
 ![监控悬浮条](docs/images/monitor.png)
 
@@ -72,7 +75,7 @@ tray-manager 是一款 Windows 桌面工具。你可以从系统托盘收起和�
 
 ### 验收范围
 
-云端 22 项，本机 609 项。自建测试程序验证同进程两枚图标独立连接、收纳、激活、显示原菜单、显式恢复及断开恢复。窗口测试覆盖手动隐藏/恢复、最小化规则和管理进程被终止后重新启动恢复。监控覆盖本机真实双 GPU、多布局、模拟多档 DPI、贴边区间与固定进度色。
+云端 27 项，本机 614 项。本机在 200% 缩放下验证双主题切换、设置保存、完整名称和底部操作区。自建测试程序验证同进程两枚图标独立连接、收纳、激活、显示原菜单、显式恢复及断开恢复。窗口测试覆盖手动隐藏/恢复、最小化规则和管理进程被终止后重新启动恢复。监控覆盖本机真实双 GPU、多布局、模拟多档 DPI、贴边区间与固定进度色。
 
 实际通知区读取到了 Windows 提供的标签。测试期间系统折叠区没有展开，截图中的折叠区行使用演示数据；跨权限图标和 Explorer 重建没有在本轮实测。Windows 通用程序图标显示通用图标，无法确认 EXE 对应关系时由用户指定快捷入口目标。
 

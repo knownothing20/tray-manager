@@ -23,6 +23,7 @@ namespace SysFloat.Tray
         private readonly List<Shortcut> shortcuts;
         private readonly ManagerOptions options;
         private Form windowPanel, trayPanel, settingsPanel;
+        private TextBox ruleEditor;
         private Task<List<ShellTrayInventory.Entry>> inventoryTask;
         private bool disposed;
 
@@ -53,7 +54,7 @@ namespace SysFloat.Tray
         public void PopulateHidden(ToolStripItemCollection items)
         {
             ReplaceItems(items);
-            foreach (var entry in windows.GetHidden())
+            foreach (var entry in windows.GetHidden().OrderBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase))
                 items.Add(MenuText(entry.Label ?? L("待恢复窗口", "Window awaiting recovery")), null, (_, _) =>
                 {
                     if (!windows.Restore(entry, true)) Status(L("窗口仍在等待响应。", "The window is still waiting to respond."));
@@ -64,7 +65,7 @@ namespace SysFloat.Tray
         public void PopulateTray(ToolStripItemCollection items)
         {
             ReplaceItems(items);
-            foreach (var connection in connections.Where(c => c.Connected && c.Hidden))
+            foreach (var connection in connections.Where(c => c.Connected && c.Hidden).OrderBy(c => c.Endpoint, StringComparer.CurrentCultureIgnoreCase))
             {
                 var row = new ToolStripMenuItem(MenuText(connection.Endpoint));
                 row.DropDownItems.Add(L("打开程序", "Open app"), null, async (_, _) => await Run(connection, 3));
@@ -72,7 +73,7 @@ namespace SysFloat.Tray
                 row.DropDownItems.Add(L("恢复原图标", "Restore icon"), null, async (_, _) => await Run(connection, 2));
                 items.Add(row);
             }
-            foreach (var shortcut in shortcuts)
+            foreach (var shortcut in shortcuts.OrderBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase))
                 items.Add(MenuText(shortcut.Label) + L("（快捷入口）", " (shortcut)"), null, (_, _) => Launch(shortcut));
             if (items.Count > 0) items.Add(new ToolStripSeparator());
             items.Add(L("管理托盘…", "Manage tray…"), null, (_, _) => ShowTray());
@@ -101,14 +102,16 @@ namespace SysFloat.Tray
             return new Form
             {
                 Text = title + " · tray-manager", StartPosition = FormStartPosition.CenterScreen,
-                ClientSize = new Size(680, height), MinimumSize = new Size(625, 340), ShowIcon = false,
+                ClientSize = new Size(700, height), MinimumSize = new Size(610, 420), ShowIcon = false,
+                BackColor = SystemInformation.HighContrast ? SystemColors.Window : TrayMenuRenderer.Surface,
+                ForeColor = SystemInformation.HighContrast ? SystemColors.WindowText : TrayMenuRenderer.Text,
                 AutoScaleMode = AutoScaleMode.Dpi, AutoScaleDimensions = new SizeF(96, 96)
             };
         }
 
         private static TableLayoutPanel Layout(Form form)
         {
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 3 };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(20, 16, 20, 16), ColumnCount = 1, RowCount = 3 };
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -119,6 +122,7 @@ namespace SysFloat.Tray
         private static Label Hint(string text) => new Label
         {
             Text = text, AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(3, 0, 3, 12),
+            ForeColor = SystemInformation.HighContrast ? SystemColors.WindowText : TrayMenuRenderer.Quiet,
             MaximumSize = new Size(620, 0)
         };
 
@@ -130,6 +134,14 @@ namespace SysFloat.Tray
         private static Button AddButton(FlowLayoutPanel bar, string text, EventHandler click)
         {
             var button = new Button { AutoSize = true, Text = text, Padding = new Padding(5, 2, 5, 2) };
+            if (!SystemInformation.HighContrast)
+            {
+                button.FlatStyle = FlatStyle.Flat;
+                button.FlatAppearance.BorderColor = TrayMenuRenderer.Line;
+                button.FlatAppearance.MouseOverBackColor = TrayMenuRenderer.Selection;
+                button.BackColor = Color.White;
+            }
+            button.Margin = new Padding(0, 3, 8, 3);
             button.Click += click;
             bar.Controls.Add(button);
             return button;
@@ -141,125 +153,313 @@ namespace SysFloat.Tray
             form.Activate();
         }
 
+        private static TextBox SearchBox(string label) =>
+            new TextBox { Dock = DockStyle.Top, PlaceholderText = label, AccessibleName = label, Margin = new Padding(0, 0, 0, 10) };
+
+        private static FlowLayoutPanel PanelHeader(Label caption, TextBox search)
+        {
+            var header = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill, AutoSize = true, WrapContents = false,
+                FlowDirection = FlowDirection.TopDown, Margin = Padding.Empty
+            };
+            header.Controls.Add(caption);
+            header.Controls.Add(search);
+            header.ClientSizeChanged += (_, _) =>
+                search.Width = Math.Max(140, header.ClientSize.Width - 4);
+            return header;
+        }
+
+        private static ListView Details(string name, string secondary)
+        {
+            var list = new ListView
+            {
+                Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false,
+                MultiSelect = false, ShowItemToolTips = true, BorderStyle = BorderStyle.FixedSingle,
+                AccessibleName = name, Margin = Padding.Empty
+            };
+            list.Columns.Add(name);
+            list.Columns.Add(secondary);
+            void SizeColumns()
+            {
+                int available = Math.Max(210, list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 2);
+                list.Columns[0].Width = available * 66 / 100;
+                list.Columns[1].Width = available - list.Columns[0].Width;
+            }
+            list.ClientSizeChanged += (_, _) => SizeColumns();
+            SizeColumns();
+            return list;
+        }
+
+        private static object Selected(ListView list) =>
+            list.SelectedItems.Count == 0 ? null : list.SelectedItems[0].Tag;
+
+        private static void Row(ListView list, ListViewGroup group, string label, string state, object value)
+        {
+            var item = new ListViewItem(label) { Tag = value, Group = group, ToolTipText = label };
+            item.SubItems.Add(state);
+            list.Items.Add(item);
+        }
+
+        private static bool Matches(string query, string text) =>
+            string.IsNullOrEmpty(query) || (text?.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) ?? -1) >= 0;
+
+        private static void Primary(Button button)
+        {
+            if (SystemInformation.HighContrast) return;
+            button.BackColor = TrayMenuRenderer.Accent;
+            button.ForeColor = Color.White;
+            button.FlatAppearance.BorderColor = TrayMenuRenderer.Accent;
+            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(26, 75, 139);
+            button.FlatAppearance.MouseDownBackColor = Color.FromArgb(20, 64, 121);
+        }
+
         public void ShowWindows()
         {
             if (windowPanel != null) { Focus(windowPanel); return; }
-            var form = windowPanel = Panel(L("窗口管理", "Window manager"), 410);
+            var form = windowPanel = Panel(L("窗口管理", "Window manager"), 455);
             form.FormClosed += (_, _) => windowPanel = null;
             var layout = Layout(form);
-            var tree = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
+            var list = Details(L("窗口", "Window"), L("程序", "Application"));
+            var hiddenGroup = list.Groups.Add("hidden", L("已隐藏", "Hidden"));
+            var normalGroup = list.Groups.Add("visible", L("可操作的窗口", "Available windows"));
+            var search = SearchBox(L("搜索窗口或程序", "Search windows or apps"));
+            var caption = Hint("");
             var bar = Actions();
+            var visible = Array.Empty<WindowManager.WindowEntry>();
+            var hidden = Array.Empty<WindowManager.HiddenWindow>();
+            string failure = null;
+
+            layout.Controls.Add(PanelHeader(caption, search), 0, 0);
+            layout.Controls.Add(list, 0, 1);
+            layout.Controls.Add(bar, 0, 2);
+
             void Refresh()
             {
-                tree.Items.Clear();
-                foreach (var entry in windows.GetHidden())
-                    tree.Items.Add(new Item(L("[隐藏] ", "[Hidden] ") + (entry.Label ?? ""), entry));
-                foreach (var window in windows.GetWindows())
-                    tree.Items.Add(new Item(window.Title + "  ·  " + Path.GetFileName(window.File), window));
+                visible = windows.GetWindows().OrderBy(entry => Path.GetFileName(entry.File), StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(entry => entry.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+                hidden = windows.GetHidden().OrderBy(entry => entry.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
+                Render();
             }
-            layout.Controls.Add(Hint(L("选择窗口后隐藏或恢复。之后可从主托盘菜单找到隐藏的窗口。",
-                "Select a window to hide or restore it. Hidden windows are listed in the main tray menu.")), 0, 0);
-            layout.Controls.Add(tree, 0, 1);
-            layout.Controls.Add(bar, 0, 2);
-            AddButton(bar, L("刷新", "Refresh"), (_, _) => Refresh());
-            AddButton(bar, L("隐藏 / 恢复", "Hide / restore"), (_, _) =>
+            void Render()
             {
-                bool result = (tree.SelectedItem as Item)?.Value switch
+                string query = search.Text.Trim();
+                list.BeginUpdate();
+                try
                 {
-                    WindowManager.HiddenWindow hidden => windows.Restore(hidden, true),
-                    WindowManager.WindowEntry visible => windows.Hide(visible),
+                    list.Items.Clear();
+                    foreach (var entry in hidden.Where(entry => Matches(query, entry.Label)))
+                        Row(list, hiddenGroup, entry.Label ?? L("待恢复窗口", "Window awaiting recovery"), L("已隐藏", "Hidden"), entry);
+                    foreach (var entry in visible.Where(entry => Matches(query, entry.Title) || Matches(query, Path.GetFileName(entry.File))))
+                        Row(list, normalGroup, entry.Title, Path.GetFileNameWithoutExtension(entry.File), entry);
+                }
+                finally { list.EndUpdate(); }
+                caption.Text = failure ?? (list.Items.Count > 0
+                    ? L("选择一个窗口进行隐藏或恢复。已隐藏的窗口也可从托盘菜单找回。",
+                        "Select a window to hide or restore. Hidden windows are also in the tray menu.")
+                    : query.Length == 0
+                        ? L("没有找到可操作的窗口。打开一个普通应用窗口后刷新试试。",
+                            "No manageable windows found. Open a desktop app and refresh.")
+                        : L("没有匹配此搜索的窗口。", "No windows match your search."));
+            }
+
+            var action = AddButton(bar, L("隐藏窗口", "Hide window"), (_, _) =>
+            {
+                bool result = Selected(list) switch
+                {
+                    WindowManager.HiddenWindow entry => windows.Restore(entry, true),
+                    WindowManager.WindowEntry entry => windows.Hide(entry),
                     _ => true
                 };
-                if (!result) Status(L("未能完成。窗口可能已关闭或权限不足。", "The window may have closed or access was denied."));
+                failure = result ? null : L("窗口可能已关闭或权限不足，未能完成操作。",
+                    "The window may have closed or access was denied.");
                 Refresh();
             });
-            AddButton(bar, L("加入规则…", "Add rule…"), (_, _) =>
+            Primary(action);
+            var rule = AddButton(bar, L("加入规则…", "Add rule…"), (_, _) =>
             {
-                if ((tree.SelectedItem as Item)?.Value is WindowManager.WindowEntry entry) ShowSettings(entry.File);
+                if (Selected(list) is WindowManager.WindowEntry entry) ShowSettings(entry.File);
             });
-            Refresh();
+            AddButton(bar, L("刷新", "Refresh"), (_, _) => { failure = null; Refresh(); });
+            void ClearSelectionState()
+            {
+                bool restore = Selected(list) is WindowManager.HiddenWindow;
+                action.Text = restore ? L("恢复窗口", "Restore window") : L("隐藏窗口", "Hide window");
+                action.Enabled = Selected(list) != null;
+                rule.Enabled = Selected(list) is WindowManager.WindowEntry;
+            }
+            list.SelectedIndexChanged += (_, _) => ClearSelectionState();
+            search.TextChanged += (_, _) => { failure = null; Render(); ClearSelectionState(); };
+            ClearSelectionState();
             form.Show();
+            Refresh();
         }
 
         public void ShowTray()
         {
             if (trayPanel != null) { Focus(trayPanel); return; }
-            var form = trayPanel = Panel(L("托盘管理", "Tray manager"), 435);
+            var form = trayPanel = Panel(L("托盘管理", "Tray manager"), 495);
             form.FormClosed += (_, _) => trayPanel = null;
             var layout = Layout(form);
-            var list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false };
-            list.Columns.Add(L("图标或入口", "Icon or shortcut"), 330);
-            list.Columns.Add(L("类型 / 状态", "Type / status"), 260);
-            var images = new ImageList { ImageSize = new Size(16, 16), ColorDepth = ColorDepth.Depth32Bit };
-            images.Images.Add(SystemIcons.Application);
-            images.Images.Add(SystemIcons.Information);
-            list.SmallImageList = images;
-            form.Disposed += (_, _) => images.Dispose();
-            var hintText = L("打开 Windows 折叠区后刷新可读取其中的图标。只有已接入的图标可以完全收纳。",
-                "Open Windows overflow and refresh to read its icons. Only connected icons can be fully collected.");
-            var caption = Hint(hintText);
+            var list = Details(L("图标或入口", "Icon or shortcut"), L("状态", "Status"));
+            var adapters = list.Groups.Add("connected", L("可收纳的图标", "Collectible icons"));
+            var visible = list.Groups.Add("visible", L("Windows 通知区", "Windows notification area"));
+            var folded = list.Groups.Add("overflow", L("Windows 折叠区", "Windows overflow"));
+            var links = list.Groups.Add("shortcuts", L("快捷入口", "Shortcuts"));
+            var search = SearchBox(L("搜索图标或入口", "Search icons or shortcuts"));
+            var caption = Hint("");
             var bar = Actions();
-            layout.Controls.Add(caption, 0, 0);
+            layout.Controls.Add(PanelHeader(caption, search), 0, 0);
             layout.Controls.Add(list, 0, 1);
             layout.Controls.Add(bar, 0, 2);
+
             List<ShellTrayInventory.Entry> shell = new();
-            void Row(string title, string state, object value, int image)
-            {
-                var item = new ListViewItem(title, image) { Tag = value };
-                item.SubItems.Add(state);
-                list.Items.Add(item);
-            }
+            bool reading = false;
+            bool changing = false;
+            bool rendering = false;
+            Button action = null, makeShortcut = null, refresh = null, overflow = null;
+            string notice = null;
+
             void Render()
             {
                 if (form.IsDisposed) return;
-                list.Items.Clear();
-                connections.RemoveAll(connection => !connection.Connected);
-                foreach (var connection in connections)
-                    Row(connection.Endpoint, connection.Hidden ? L("适配 · 已收纳", "Adapter · collected") : L("适配 · 原图标可显示", "Adapter · icon managed by app"), connection, 0);
-                foreach (var shortcut in shortcuts)
-                    Row(shortcut.Label, L("快捷入口", "Shortcut"), shortcut, 0);
-                foreach (var entry in shell)
-                    Row(entry.Label, entry.Location == ShellTrayInventory.Area.Overflow
-                        ? L("Windows 折叠区", "Windows overflow") : L("Windows 通知区", "Windows notification area"), entry, 1);
+                object selection = Selected(list);
+                string query = search.Text.Trim();
+                rendering = true;
+                list.BeginUpdate();
+                try
+                {
+                    list.Items.Clear();
+                    connections.RemoveAll(connection => !connection.Connected);
+                    foreach (var connection in connections.OrderBy(c => c.Endpoint, StringComparer.CurrentCultureIgnoreCase))
+                        if (Matches(query, connection.Endpoint))
+                            Row(list, adapters, connection.Endpoint,
+                                connection.Hidden ? L("已收纳", "Collected") : L("图标显示中", "Icon visible"), connection);
+                    foreach (var entry in shell.OrderBy(e => e.Label, StringComparer.CurrentCultureIgnoreCase))
+                        if (Matches(query, entry.Label))
+                            Row(list, entry.Location == ShellTrayInventory.Area.Overflow ? folded : visible, entry.Label,
+                                entry.Location == ShellTrayInventory.Area.Overflow
+                                    ? L("已折叠", "In overflow") : L("显示中", "Visible"), entry);
+                    foreach (var shortcut in shortcuts.OrderBy(x => x.Label, StringComparer.CurrentCultureIgnoreCase))
+                        if (Matches(query, shortcut.Label))
+                            Row(list, links, shortcut.Label, L("快捷入口", "Shortcut"), shortcut);
+                    if (selection != null)
+                        foreach (ListViewItem item in list.Items)
+                            if (Equals(item.Tag, selection)) { item.Selected = true; break; }
+                }
+                finally { list.EndUpdate(); rendering = false; }
             }
-            object Selected() => list.SelectedItems.Count == 0 ? null : list.SelectedItems[0].Tag;
-            bool reading = false;
+
             async Task Refresh(bool waitForOverflow = false)
             {
                 if (reading) return;
                 reading = true;
-                if (waitForOverflow)
-                {
-                    caption.Text = L("请在 3 秒内打开任务栏折叠区。", "Open the taskbar overflow within three seconds.");
-                    await Task.Delay(3000);
-                    if (form.IsDisposed) { reading = false; return; }
-                }
+                notice = waitForOverflow
+                    ? L("请在 3 秒内打开任务栏的折叠区。", "Open the taskbar overflow within three seconds.")
+                    : L("正在读取 Windows 托盘…", "Reading Windows tray…");
+                UpdateActions();
                 try
                 {
+                    if (waitForOverflow) await Task.Delay(3000);
+                    if (form.IsDisposed) return;
                     if (inventoryTask == null || inventoryTask.IsCompleted) inventoryTask = Task.Run(ShellTrayInventory.Read);
                     if (await Task.WhenAny(inventoryTask, Task.Delay(2200)) == inventoryTask)
                     {
                         shell = await inventoryTask;
-                        if (!form.IsDisposed) caption.Text = hintText;
+                        notice = waitForOverflow && !shell.Any(entry => entry.Location == ShellTrayInventory.Area.Overflow)
+                            ? L("未读到折叠区图标。请确认箭头菜单已展开再重试。",
+                                "No overflow icons were read. Open the arrow menu and try again.")
+                            : null;
                     }
-                    else if (!form.IsDisposed) caption.Text = L("Windows 托盘读取超时，已保留上次结果。", "Windows tray read timed out. Showing the previous result.");
+                    else notice = L("Windows 托盘读取超时，保留上次结果。",
+                        "Reading Windows tray timed out. The previous list is still shown.");
                 }
                 catch (Exception ex) when (ex is InvalidOperationException || ex is COMException)
                 {
-                    if (!form.IsDisposed) caption.Text = L("当前无法读取 Windows 托盘。", "Windows tray is unavailable.");
+                    notice = L("Windows 托盘暂时无法读取，请刷新重试。", "The Windows tray is unavailable. Refresh to try again.");
                 }
                 finally { reading = false; }
-                Render();
+                if (!form.IsDisposed) { Render(); UpdateActions(); }
             }
-            AddButton(bar, L("刷新", "Refresh"), async (_, _) => await Refresh());
-            AddButton(bar, L("读折叠区（延时）", "Read overflow (delay)"), async (_, _) => await Refresh(true));
-            AddButton(bar, L("接入…", "Connect…"), async (sender, _) =>
+
+            void OpenWindowsSettings(ShellTrayInventory.Entry entry)
+            {
+                notice = entry?.Location == ShellTrayInventory.Area.Overflow
+                    ? L("在设置的「其他系统托盘图标」中打开对应开关，即可显示到任务栏。",
+                        "Turn on the matching item under Other system tray icons to show it on the taskbar.")
+                    : L("在设置的「其他系统托盘图标」中关闭对应开关，即可收进折叠区。",
+                        "Turn off the matching item under Other system tray icons to move it to overflow.");
+                UpdateActions();
+                Launch(new Shortcut { File = "ms-settings:taskbar" });
+            }
+
+            async Task CollectionAction()
+            {
+                if (changing || Selected(list) is not TrayConnection connection) return;
+                changing = true;
+                bool restore = connection.Hidden;
+                UpdateActions();
+                try
+                {
+                    notice = await connection.Send(restore ? (byte)2 : (byte)1)
+                        ? (restore
+                            ? L("图标已恢复到 Windows 托盘。", "The icon was restored to the Windows tray.")
+                            : L("图标已收纳，可从主菜单打开它。", "Icon collected. Open it from the tray menu."))
+                        : L("应用未确认操作。请检查它是否仍在运行。", "The app did not confirm the action. Check that it is running.");
+                }
+                finally
+                {
+                    changing = false;
+                    if (!form.IsDisposed) { Render(); UpdateActions(); }
+                }
+            }
+
+            action = AddButton(bar, L("Windows 托盘设置…", "Windows tray settings…"), async (_, _) =>
+            {
+                switch (Selected(list))
+                {
+                    case TrayConnection _: await CollectionAction(); break;
+                    case Shortcut shortcut: Launch(shortcut); break;
+                    case ShellTrayInventory.Entry entry: OpenWindowsSettings(entry); break;
+                    default: OpenWindowsSettings(null); break;
+                }
+            });
+            Primary(action);
+            makeShortcut = AddButton(bar, L("添加快捷入口…", "Add shortcut…"), (_, _) =>
+            {
+                if (Selected(list) is Shortcut shortcut)
+                {
+                    if (MessageBox.Show(form, L("移除这个快捷入口？", "Remove this shortcut?"), "tray-manager",
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                    shortcuts.Remove(shortcut);
+                }
+                else
+                {
+                    using var picker = new OpenFileDialog { Filter = L("可执行程序|*.exe", "Applications|*.exe") };
+                    if (picker.ShowDialog(form) != DialogResult.OK) return;
+                    string label = (Selected(list) as ShellTrayInventory.Entry)?.Label ?? Path.GetFileNameWithoutExtension(picker.FileName);
+                    if (shortcuts.Any(s => string.Equals(s.File, picker.FileName, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        notice = L("该程序已有快捷入口。", "This app already has a shortcut.");
+                        UpdateActions();
+                        return;
+                    }
+                    shortcuts.Add(new Shortcut { Label = label, File = picker.FileName });
+                }
+                Save(shortcutPath, shortcuts);
+                notice = null;
+                Render();
+                UpdateActions();
+            });
+            refresh = AddButton(bar, L("刷新", "Refresh"), async (_, _) => await Refresh());
+            overflow = AddButton(bar, L("读取折叠区…", "Read overflow…"), async (_, _) => await Refresh(true));
+            AddButton(bar, L("接入应用…", "Connect app…"), async (sender, _) =>
             {
                 var button = (Button)sender;
                 using var prompt = Panel(L("接入托盘图标", "Connect tray icon"), 170);
-                prompt.ClientSize = new Size(425, 150);
-                prompt.MinimumSize = new Size(370, 180);
-                using var input = new TextBox { Dock = DockStyle.Fill };
+                prompt.ClientSize = new Size(430, 150);
+                prompt.MinimumSize = new Size(390, 180);
+                var input = SearchBox(L("例如应用提供的适配标识", "Adapter name supplied by the app"));
                 var stack = Layout(prompt);
                 stack.Controls.Add(Hint(L("输入应用提供的适配标识。每个图标使用独立标识。",
                     "Enter the adapter name provided by the app. Each icon uses its own name.")), 0, 0);
@@ -275,57 +475,74 @@ namespace SysFloat.Tray
                 {
                     var connection = await TrayConnection.Connect(endpoint);
                     if (disposed || form.IsDisposed) connection.Dispose();
-                    else connections.Add(connection);
+                    else
+                    {
+                        connections.Add(connection);
+                        notice = L("连接成功。选择该图标后即可收纳。", "Connected. Select the icon to collect it.");
+                    }
                 }
                 catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is TimeoutException || ex is UnauthorizedAccessException)
                 {
-                    if (!form.IsDisposed) Status(L("未连接。请确认应用正在运行且适配标识正确。",
-                        "Connection failed. Check the adapter name and whether the app is running."));
+                    notice = L("连接失败。请确认应用正在运行且适配标识正确。",
+                        "Connection failed. Check the adapter name and whether the app is running.");
                 }
-                if (!form.IsDisposed) button.Enabled = true;
-                Render();
+                if (!form.IsDisposed) { button.Enabled = true; Render(); UpdateActions(); }
             });
-            AddButton(bar, L("收纳 / 恢复", "Collect / restore"), async (_, _) =>
+
+            void UpdateActions()
             {
-                if (Selected() is TrayConnection connection) await Run(connection, connection.Hidden ? (byte)2 : (byte)1);
-                else Status(L("此操作需要应用提供适配。Windows 图标可在任务栏设置中折叠。", "This requires an app adapter. Use Windows taskbar settings for overflow."));
-                Render();
-            });
-            AddButton(bar, L("快捷入口…", "Shortcut…"), (_, _) =>
-            {
-                if (Selected() is Shortcut shortcut)
+                object value = Selected(list);
+                action.Text = value switch
                 {
-                    if (MessageBox.Show(L("移除这个快捷入口？", "Remove this shortcut?"), "tray-manager",
-                            MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                    shortcuts.Remove(shortcut);
-                }
-                else
+                    TrayConnection connection => connection.Hidden ? L("恢复图标", "Restore icon") : L("收纳图标", "Collect icon"),
+                    Shortcut _ => L("打开程序", "Open app"),
+                    ShellTrayInventory.Entry entry when entry.Location == ShellTrayInventory.Area.Overflow =>
+                        L("显示到任务栏…", "Show on taskbar…"),
+                    ShellTrayInventory.Entry _ => L("折叠到任务栏箭头…", "Move to overflow…"),
+                    _ => L("Windows 托盘设置…", "Windows tray settings…")
+                };
+                action.Enabled = !changing;
+                makeShortcut.Text = value is Shortcut ? L("移除快捷入口…", "Remove shortcut…") : L("添加快捷入口…", "Add shortcut…");
+                refresh.Enabled = !reading;
+                overflow.Enabled = !reading;
+                caption.Text = notice ?? (value switch
                 {
-                    using var picker = new OpenFileDialog { Filter = L("可执行程序|*.exe", "Applications|*.exe") };
-                    if (picker.ShowDialog(form) != DialogResult.OK) return;
-                    string label = (Selected() as ShellTrayInventory.Entry)?.Label ?? Path.GetFileNameWithoutExtension(picker.FileName);
-                    shortcuts.Add(new Shortcut { Label = label, File = picker.FileName });
-                }
-                Save(shortcutPath, shortcuts);
-                Render();
-            });
-            AddButton(bar, L("Windows 任务栏设置", "Windows taskbar settings"), (_, _) =>
-                Launch(new Shortcut { File = "ms-settings:taskbar" }));
+                    TrayConnection _ => L("接入的应用可将图标收进 tray-manager，应用仍在后台运行。",
+                        "Collect the connected app's icon while the app keeps running."),
+                    ShellTrayInventory.Entry _ => L("普通图标可在 Windows 设置中折叠或显示。",
+                        "Use Windows settings to move standard icons to or from overflow."),
+                    Shortcut _ => L("快捷入口可从主菜单直接启动程序。", "Shortcuts can launch apps from the main menu."),
+                    _ => list.Items.Count == 0 && search.TextLength > 0
+                        ? L("没有匹配此搜索的图标。", "No tray icons match your search.")
+                        : L("选择图标查看可用操作。读取任务栏箭头里的图标，请用「读取折叠区」。",
+                            "Select an icon to see available actions. Use Read overflow to list icons behind the arrow.")
+                });
+            }
+
+            list.SelectedIndexChanged += (_, _) => { if (rendering) return; if (!reading && !changing) notice = null; UpdateActions(); };
+            search.TextChanged += (_, _) => { if (!reading) notice = null; Render(); UpdateActions(); };
             list.DoubleClick += async (_, _) =>
             {
-                if (Selected() is TrayConnection connection) await Run(connection, 3);
-                else if (Selected() is Shortcut shortcut) Launch(shortcut);
+                if (Selected(list) is TrayConnection connection) await Run(connection, 3);
+                else if (Selected(list) != null) action.PerformClick();
             };
             var menu = new ContextMenuStrip();
-            menu.Opening += (_, e) => e.Cancel = Selected() is not TrayConnection;
+            new TrayMenuRenderer().Style(menu);
+            list.MouseDown += (_, e) =>
+            {
+                if (e.Button == MouseButtons.Right && list.GetItemAt(e.X, e.Y) is ListViewItem clicked)
+                    clicked.Selected = true;
+            };
+            menu.Opening += (_, e) => e.Cancel = Selected(list) is not TrayConnection;
             menu.Items.Add(L("原程序菜单", "Original menu"), null, async (_, _) =>
             {
-                if (Selected() is TrayConnection connection) await Run(connection, 4);
+                if (Selected(list) is TrayConnection connection) await Run(connection, 4);
             });
             list.ContextMenuStrip = menu;
             form.Disposed += (_, _) => menu.Dispose();
             form.Show();
             Render();
+            UpdateActions();
             _ = Refresh();
         }
 
@@ -344,20 +561,20 @@ namespace SysFloat.Tray
 
         public void ShowSettings(string addExe = null)
         {
-            if (settingsPanel != null) { Focus(settingsPanel); return; }
-            var form = settingsPanel = Panel(L("设置与迁移", "Settings and migration"), 476);
-            form.FormClosed += (_, _) => settingsPanel = null;
+            if (settingsPanel != null)
+            {
+                AppendRule(ruleEditor, addExe);
+                Focus(settingsPanel);
+                return;
+            }
+            var form = settingsPanel = Panel(L("规则与热键", "Rules and hotkeys"), 476);
+            form.FormClosed += (_, _) => { settingsPanel = null; ruleEditor = null; };
             var layout = Layout(form);
             var header = Hint(L("保存规则后可开启自动隐藏。导入前会显示预览；已有配置不会被覆盖。",
                 "Save rules before enabling auto-hide. Imports show a preview and preserve existing settings."));
-            var rules = new TextBox { Dock = DockStyle.Fill, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Both,
+            var rules = ruleEditor = new TextBox { Dock = DockStyle.Fill, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Both,
                 WordWrap = false, Text = File.Exists(rulesPath) ? File.ReadAllText(rulesPath) : Migration.DefaultRules };
-            if (!string.IsNullOrEmpty(addExe))
-            {
-                string section = "App-" + Guid.NewGuid().ToString("N").Substring(0, 8);
-                rules.AppendText("\r\n[" + section + "]\r\nExe=" + Path.GetFileName(addExe) +
-                    "\r\nProcessPath=" + addExe + "\r\nHideOnLaunch=0\r\nHideWhenMinimized=1\r\n");
-            }
+            AppendRule(rules, addExe);
             var actions = Actions();
             layout.Controls.Add(header, 0, 0);
             layout.Controls.Add(rules, 0, 1);
@@ -388,6 +605,14 @@ namespace SysFloat.Tray
             AddButton(actions, L("导入监控设置…", "Import monitor settings…"), (_, _) => Import(form, true, rules));
             AddButton(actions, L("导入窗口规则…", "Import rules…"), (_, _) => Import(form, false, rules));
             form.Show();
+        }
+
+        private static void AppendRule(TextBox editor, string executable)
+        {
+            if (editor == null || string.IsNullOrEmpty(executable)) return;
+            string section = "App-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            editor.AppendText("\r\n[" + section + "]\r\nExe=" + Path.GetFileName(executable) +
+                "\r\nProcessPath=" + executable + "\r\nHideOnLaunch=0\r\nHideWhenMinimized=1\r\n");
         }
 
         private void Import(Form owner, bool monitor, TextBox rules)
@@ -444,10 +669,6 @@ namespace SysFloat.Tray
             windows.Dispose();
         }
 
-        private sealed record Item(string Label, object Value)
-        {
-            public override string ToString() => Label;
-        }
         private sealed class Shortcut
         {
             public string Label { get; set; }

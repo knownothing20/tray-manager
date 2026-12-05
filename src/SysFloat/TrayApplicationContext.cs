@@ -119,20 +119,30 @@ namespace SysFloat
         private ContextMenuStrip CreateTrayMenu()
         {
             var menu = new ContextMenuStrip();
-            menu.Renderer = new DarkMenuRenderer();
+            var renderer = new TrayMenuRenderer();
+            renderer.Style(menu);
 
             var hidden = ManagerItem("隐藏的窗口", "Hidden windows", null);
             var collected = ManagerItem("收纳的托盘程序", "Collected tray apps", null);
             _manager.PopulateHidden(hidden.DropDownItems);
             _manager.PopulateTray(collected.DropDownItems);
             hidden.DropDownOpening += (_, _) => _manager.PopulateHidden(hidden.DropDownItems);
-            collected.DropDownOpening += (_, _) => _manager.PopulateTray(collected.DropDownItems);
+            collected.DropDownOpening += (_, _) =>
+            {
+                _manager.PopulateTray(collected.DropDownItems);
+                foreach (ToolStripItem item in collected.DropDownItems)
+                    if (item is ToolStripMenuItem child && child.HasDropDownItems) renderer.Style(child.DropDown);
+            };
+            menu.Items.Add(Section("窗口", "Windows"));
             menu.Items.Add(ManagerItem("窗口管理…", "Manage windows…", (_, _) => _manager.ShowWindows()));
             menu.Items.Add(hidden);
-            menu.Items.Add(collected);
-            menu.Items.Add(ManagerItem("托盘管理…", "Manage tray…", (_, _) => _manager.ShowTray()));
             menu.Items.Add(new ToolStripSeparator());
-            var resource = ManagerItem("资源监控", "Resource monitor", null);
+            menu.Items.Add(Section("托盘", "Tray"));
+            menu.Items.Add(ManagerItem("托盘管理…", "Manage tray…", (_, _) => _manager.ShowTray()));
+            menu.Items.Add(collected);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(Section("监控", "Monitoring"));
+            var resource = ManagerItem("悬浮条", "Floating monitor", null);
             menu.Items.Add(resource);
             resource.DropDownItems.Add(TrayMenuItem("menu.show", (s, e) => _widgetForm.ShowWidget()));
             resource.DropDownItems.Add(ManagerItem("隐藏悬浮条", "Hide widget", (_, _) => _widgetForm.HideWidget()));
@@ -174,14 +184,6 @@ namespace SysFloat
                 _widgetForm.UpdateMenuChecks();
                 UpdateTrayMenuChecks(menu);
             }));
-            menu.Items.Add(TrayMenuItem("menu.autoStart", (s, e) =>
-            {
-                StartupRegistration.SetEnabled(!StartupRegistration.IsEnabled());
-                bool actual = StartupRegistration.IsEnabled();
-                _widgetForm.UpdateMenuChecks();
-                UpdateTrayMenuChecks(menu);
-                ShowAutoStartFeedback(actual);
-            }));
             resource.DropDownItems.Add(TrayMenuItem("menu.edgeHide", (s, e) =>
             {
                 _widgetForm.SetEdgeAutoHide(!_settings.EdgeAutoHide);
@@ -201,12 +203,24 @@ namespace SysFloat
 
             menu.Items.Add(new ToolStripSeparator());
 
-            menu.Items.Add(ManagerItem("设置与迁移…", "Settings and migration…", (_, _) => _manager.ShowSettings()));
+            menu.Items.Add(Section("应用", "Application"));
+            menu.Items.Add(ManagerItem("规则与热键…", "Rules and hotkeys…", (_, _) => _manager.ShowSettings()));
+            menu.Items.Add(TrayMenuItem("menu.autoStart", (s, e) =>
+            {
+                StartupRegistration.SetEnabled(!StartupRegistration.IsEnabled());
+                bool actual = StartupRegistration.IsEnabled();
+                _widgetForm.UpdateMenuChecks();
+                UpdateTrayMenuChecks(menu);
+                ShowAutoStartFeedback(actual);
+            }));
             menu.Items.Add(ManagerItem("恢复全部", "Restore all", (_, _) => _manager.RestoreFromMenu()));
             menu.Items.Add(TrayMenuItem("menu.about", (s, e) => MessageBox.Show(
                 "tray-manager\n" + UIStrings.Get("about.body"), UIStrings.Get("about.title"),
                 MessageBoxButtons.OK, MessageBoxIcon.Information)));
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(TrayMenuItem("menu.exit", OnExitClick));
+
+            foreach (var entry in new[] { hidden, collected, resource, sizeMenu }) renderer.Style(entry.DropDown);
 
             menu.Opening += (s, e) => UpdateTrayMenuChecks(menu);
 
@@ -248,7 +262,7 @@ namespace SysFloat
                             default: isChecked = false; break;
                         }
                         item.Checked = isChecked;
-                        item.Text = isChecked ? "● " + UIStrings.Get(key) : UIStrings.Get(key);
+                        item.Text = UIStrings.Get(key);
                         if (key == "menu.cleanMemory")
                         {
                             item.Enabled = !_memoryCleanupBusy;
@@ -269,10 +283,11 @@ namespace SysFloat
             {
                 foreach (ToolStripItem entry in items)
                 {
+                    if (entry.Tag is ValueTuple<string, string> captions)
+                        entry.Text = UIStrings.Language == UILanguage.English ? captions.Item2 : captions.Item1;
                     if (entry is ToolStripMenuItem item)
                     {
                         if (item.Tag is string key) item.Text = UIStrings.Get(key);
-                        if (item.Tag is ValueTuple<string, string> captions) item.Text = UIStrings.Language == UILanguage.English ? captions.Item2 : captions.Item1;
                         if (item.DropDownItems.Count > 0) Apply(item.DropDownItems);
                     }
                 }
@@ -280,6 +295,9 @@ namespace SysFloat
             Apply(_notifyIcon.ContextMenuStrip.Items);
             UpdateTrayMenuChecks(_notifyIcon.ContextMenuStrip);
         }
+
+        private static ToolStripLabel Section(string zh, string en) =>
+            new ToolStripLabel(UIStrings.Language == UILanguage.English ? en : zh) { Tag = (zh, en) };
 
         private static ToolStripMenuItem ManagerItem(string zh, string en, EventHandler action)
         {

@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Windows.Forms;
+using Microsoft.Win32.SafeHandles;
 using SysFloat.Configuration;
 
 namespace SysFloat.Windows
@@ -47,7 +48,7 @@ namespace SysFloat.Windows
             Native.EnumWindows((handle, _) =>
             {
                 if (!Native.IsWindowVisible(handle) || Native.GetWindow(handle, 4) != IntPtr.Zero || !Native.IsWindowEnabled(handle) ||
-                    (Native.GetWindowLong(handle, -20) & 0x80) != 0 || (Native.GetWindowLong(handle, -16) & 0x00C80000) == 0)
+                    (Native.GetWindowLong(handle, -20) & 0x80) != 0)
                     return true;
                 if (Native.DwmGetWindowAttribute(handle, 14, out int cloaked, 4) == 0 && cloaked != 0) return true;
                 uint thread = Native.GetWindowThreadProcessId(handle, out int pid);
@@ -58,13 +59,14 @@ namespace SysFloat.Windows
                 try
                 {
                     using var process = Process.GetProcessById(pid);
-                    string file = process.MainModule?.FileName;
-                    if (process.SessionId == session && !string.IsNullOrEmpty(file) &&
-                        !string.Equals(process.ProcessName, "explorer", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(process.ProcessName, "HideTrayManager", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(process.ProcessName, "SysFloat", StringComparison.OrdinalIgnoreCase))
+                    if (process.SessionId != session || !IsManageableProcessWindow(process.ProcessName, handle))
+                        return true;
+                    using var processHandle = Native.OpenProcess(0x1000, false, pid);
+                    var path = new StringBuilder(1024);
+                    int size = path.Capacity;
+                    if (!processHandle.IsInvalid && Native.QueryFullProcessImageName(processHandle, 0, path, ref size))
                     {
-                        result.Add(new WindowEntry(handle, pid, thread, process.StartTime.ToUniversalTime().Ticks, title.ToString(), file));
+                        result.Add(new WindowEntry(handle, pid, thread, process.StartTime.ToUniversalTime().Ticks, title.ToString(), path.ToString()));
                     }
                 }
                 catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException ||
@@ -72,6 +74,19 @@ namespace SysFloat.Windows
                 return true;
             }, IntPtr.Zero);
             return result;
+        }
+
+        private static bool IsManageableProcessWindow(string name, IntPtr handle)
+        {
+            if (string.Equals(name, "tray-manager", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "HideTrayManager", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "SysFloat", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!string.Equals(name, "explorer", StringComparison.OrdinalIgnoreCase)) return true;
+            // Explorer also owns the desktop and the taskbar. Expose only its file windows.
+            var windowClass = new StringBuilder(128);
+            Native.GetClassName(handle, windowClass, windowClass.Capacity);
+            return windowClass.ToString() is "CabinetWClass" or "ExploreWClass";
         }
 
         public IReadOnlyList<HiddenWindow> GetHidden() => hidden.Where(OwnsWindow).ToArray();
@@ -226,7 +241,8 @@ namespace SysFloat.Windows
         private void OnWindowEvent(IntPtr hook, uint eventType, IntPtr window, int objectId, int childId, uint thread, uint time)
         {
             if (objectId != 0 || childId != 0 || window == IntPtr.Zero || debounce.Enabled) return;
-            if (Native.GetWindow(window, 4) != IntPtr.Zero || (Native.GetWindowLong(window, -16) & 0x00C80000) == 0) return;
+            if (Native.GetWindow(window, 4) != IntPtr.Zero || (Native.GetWindowLong(window, -20) & 0x80) != 0 ||
+                Native.GetWindowTextLength(window) == 0) return;
             debounce.Start();
         }
 
@@ -337,6 +353,11 @@ namespace SysFloat.Windows
             [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint command);
             [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder text, int size);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextLength(IntPtr h);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder text, int size);
+            [DllImport("kernel32.dll")] public static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int pid);
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+            public static extern bool QueryFullProcessImageName(SafeProcessHandle handle, int flags, StringBuilder file, ref int count);
             [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowLong(IntPtr h, int index);
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SetProp(IntPtr h, string name, IntPtr value);
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetProp(IntPtr h, string name);

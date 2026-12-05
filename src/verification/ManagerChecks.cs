@@ -23,7 +23,7 @@ internal static class ManagerChecks
 
     public static int Fixture(string signal)
     {
-        using var form = new Form { Text = FixtureTitle, Size = new Size(320, 170) };
+        using var form = new Form { Text = FixtureTitle, Size = new Size(320, 170), FormBorderStyle = FormBorderStyle.None };
         using var menu = new ContextMenuStrip();
         menu.Items.Add("Demo action");
         using var a = new NotifyIcon { Text = "Demo Alpha", Icon = SystemIcons.Application, ContextMenuStrip = menu };
@@ -66,7 +66,7 @@ internal static class ManagerChecks
             check(Wait(() => File.Exists(ready), 12000), "two-icon fixture started");
             using var manager = new WindowManager(temp);
             var entry = manager.GetWindows().SingleOrDefault(item => item.Pid == fixture.Id && item.Title == FixtureTitle);
-            check(entry != null, "window inventory finds the isolated fixture");
+            check(entry != null, "window inventory finds the borderless fixture");
             check(manager.Hide(entry) && Wait(() => !IsWindowVisible(entry.Handle)), "hide changes the real fixture window");
             check(manager.RestoreAll() == 0 && Wait(() => IsWindowVisible(entry.Handle)), "restore all returns the real window");
             string rule = "[Fixture]\nExe=" + Path.GetFileName(entry.File) + "\nProcessPath=" + entry.File +
@@ -118,7 +118,7 @@ internal static class ManagerChecks
                 ", overflow=" + shell.Count(x => x.Location == ShellTrayInventory.Area.Overflow));
             CaptureProduct(temp, output);
             check(File.Exists(Path.Combine(output, "manager-menu.png")) && File.Exists(Path.Combine(output, "manager-tray.png")) &&
-                File.Exists(Path.Combine(output, "manager-widget.png")), "product screenshots captured with isolated demo content");
+                File.Exists(Path.Combine(output, "manager-widget.png")) && File.Exists(Path.Combine(output, "manager-windows.png")), "product screenshots captured with isolated demo content");
         }
         finally
         {
@@ -152,6 +152,9 @@ internal static class ManagerChecks
         try
         {
             var menu = icon.ContextMenuStrip;
+            var sections = menu.Items.OfType<ToolStripLabel>().Select(item => item.Text).ToArray();
+            if (!sections.SequenceEqual(new[] { "窗口", "托盘", "监控", "应用" }))
+                throw new InvalidOperationException("Tray menu group order differs");
             menu.Show(new Point(60, 60));
             Wait(() => false, 120);
             Capture(menu, Path.Combine(output, "manager-menu.png"));
@@ -162,31 +165,49 @@ internal static class ManagerChecks
             var connection = Finish(TrayConnection.Connect(Beta));
             connections.Add(connection);
             Finish(connection.Send(1));
-            // Supply a sanitized shell snapshot to the real list; personal tray labels never reach screenshots.
+            // Exercise the actual list with fixture entries, keeping personal tray labels out of screenshots.
             typeof(ManagerPanels).GetField("inventoryTask", Private).SetValue(manager, new TaskCompletionSource<
                 System.Collections.Generic.List<ShellTrayInventory.Entry>>().Task);
             manager.ShowTray();
             var panel = (Form)typeof(ManagerPanels).GetField("trayPanel", Private).GetValue(manager);
             var view = panel.Controls[0].Controls.OfType<ListView>().Single();
-            var row = new ListViewItem("Demo Alpha", 1);
-            row.SubItems.Add("Windows 折叠区");
+            var row = new ListViewItem("Demo Alpha") { Group = view.Groups["overflow"],
+                Tag = new ShellTrayInventory.Entry("Demo Alpha", ShellTrayInventory.Area.Overflow) };
+            row.SubItems.Add("已折叠");
             view.Items.Add(row);
-            Wait(() => false, 150);
-            using (var image = new Bitmap(panel.ClientSize.Width, panel.ClientSize.Height))
-            {
-                var client = panel.Controls[0];
-                client.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
-                if (image.GetPixel(8, 8).GetBrightness() < 0.3f)
-                    throw new InvalidOperationException("Tray panel screenshot has no rendered client area");
-                image.Save(Path.Combine(output, "manager-tray.png"), System.Drawing.Imaging.ImageFormat.Png);
-            }
+            row.Selected = true;
+            var bar = panel.Controls[0].Controls.OfType<FlowLayoutPanel>().Last();
+            if (bar.Controls[0].Text != "显示到任务栏…")
+                throw new InvalidOperationException("Standard icons must use Windows taskbar settings");
+            CapturePanel(panel, Path.Combine(output, "manager-tray.png"));
             panel.Close();
+
+            manager.ShowWindows();
+            var windowPanel = (Form)typeof(ManagerPanels).GetField("windowPanel", Private).GetValue(manager);
+            var windowBody = windowPanel.Controls[0];
+            var search = windowBody.Controls.OfType<FlowLayoutPanel>().First().Controls.OfType<TextBox>().Single();
+            search.Text = FixtureTitle;
+            var displayed = windowBody.Controls.OfType<ListView>().Single();
+            if (displayed.Items.Count != 1 || displayed.Items[0].Text != FixtureTitle)
+                throw new InvalidOperationException("Window search did not isolate the test fixture");
+            CapturePanel(windowPanel, Path.Combine(output, "manager-windows.png"));
+            windowPanel.Close();
 
             widget.ShowWidget(false);
             Wait(() => false, 4200);
             Capture(widget, Path.Combine(output, "manager-widget.png"));
         }
         finally { typeof(TrayApplicationContext).GetMethod("ExitThreadCore", Private).Invoke(context, null); }
+    }
+
+    private static void CapturePanel(Form panel, string path)
+    {
+        Wait(() => false, 160);
+        using var image = new Bitmap(panel.ClientSize.Width, panel.ClientSize.Height);
+        panel.Controls[0].DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
+        if (image.GetPixel(8, 8).GetBrightness() < 0.3f)
+            throw new InvalidOperationException("Manager panel screenshot has no rendered client area");
+        image.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
 
     private static void Capture(Control control, string path)

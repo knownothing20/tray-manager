@@ -1,0 +1,13 @@
+/local/
+/release/
+/backup/
+**/bin/
+**/obj/
+*.user
+*.suo
+*.pdb
+*.exe
+*.dll
+*.zip
+*.log
+*.tmp

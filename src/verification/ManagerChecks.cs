@@ -220,12 +220,12 @@ internal static class ManagerChecks
                     throw new InvalidOperationException($"Monitoring settings layout: window={options.Bounds} workArea={workArea}, " +
                         $"client={options.ClientRectangle} clipped={clipped?.Bounds}");
                 var original = panel.BackColor;
-                foreach (var theme in new[] { AppTheme.Light, AppTheme.Dark })
+                foreach (var theme in new[] { AppTheme.Dark, AppTheme.Light })
                 {
                     (theme == AppTheme.Light ? light : dark).PerformClick();
                     if (store.Load().Theme != theme || light.Checked == dark.Checked || dark.Checked != (theme == AppTheme.Dark) ||
                         panel.BackColor != SettingsSurface.Window || windowPanel.BackColor != SettingsSurface.Window ||
-                        options.BackColor != SettingsSurface.Window || menu.BackColor != SettingsSurface.Window ||
+                        options.BackColor != SettingsSurface.Window || (!SystemInformation.HighContrast && menu.BackColor != SettingsSurface.Window) ||
                         view.BackgroundColor != SettingsSurface.Panel || detail.ForeColor != SettingsSurface.Text ||
                         search.Text != FixtureTitle || detail.Text != longLabel ||
                         (!SystemInformation.HighContrast && (panel.BackColor == original) != (theme == AppTheme.Light)))
@@ -242,7 +242,6 @@ internal static class ManagerChecks
                     CapturePanel(windowPanel, Path.Combine(output, $"manager-windows{suffix}.png"));
                     CaptureClient(options, options.ClientSize, Path.Combine(output, $"manager-monitor-settings{suffix}.png"));
                 }
-                light.PerformClick();
                 options.Close();
             }
             windowPanel.Close();

@@ -215,9 +215,11 @@ internal static class ManagerChecks
             {
                 options.Show();
                 Wait(() => false, 160);
-                if (!Screen.FromControl(options).WorkingArea.Contains(options.Bounds) ||
-                    options.Controls.Cast<Control>().Any(control => !options.ClientRectangle.Contains(control.Bounds)))
-                    throw new InvalidOperationException("Monitoring settings exceed the visible work area or client area");
+                var workArea = Screen.FromControl(options).WorkingArea;
+                var clipped = options.Controls.Cast<Control>().FirstOrDefault(control => !options.ClientRectangle.Contains(control.Bounds));
+                if (!workArea.Contains(options.Bounds) || clipped != null)
+                    throw new InvalidOperationException($"Monitoring settings layout: window={options.Bounds} workArea={workArea}, " +
+                        $"client={options.ClientRectangle} clipped={clipped?.Bounds}");
                 CaptureClient(options, options.ClientSize, Path.Combine(output, "manager-monitor-settings.png"));
                 options.Close();
             }

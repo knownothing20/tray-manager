@@ -187,13 +187,13 @@ internal static class Program
         var savedSettings = new AppSettings();
         using (var saveDialog = new MonitoringOptionsDialog(savedSettings))
         {
+            saveDialog.Show();
             SetProperty(Field(saveDialog, "_powerSaving"), "Checked", true);
             SetProperty(Field(saveDialog, "_threshold"), "Value", 85);
             SetProperty(Field(saveDialog, "_duration"), "Value", 45);
             var segment = (Control)Field(saveDialog, "_interval");
             segment.GetType().GetMethod("OnMouseDown", Hidden).Invoke(segment,
                 new object[] { new MouseEventArgs(MouseButtons.Left, 1, segment.Width - 4, 8, 0) });
-            saveDialog.Show();
             ((Button)Field(saveDialog, "_save")).PerformClick();
             Check(savedSettings.PowerSavingMode && savedSettings.HighLoadThresholdPercent == 85 &&
                 savedSettings.HighLoadDurationSeconds == 45 && savedSettings.SamplingIntervalSeconds == 5,

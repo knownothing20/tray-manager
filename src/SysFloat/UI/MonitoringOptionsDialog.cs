@@ -41,7 +41,9 @@ namespace SysFloat.UI
             FormBorderStyle = FormBorderStyle.None;
             AutoScaleMode = AutoScaleMode.None;
             ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual;
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Location = new Point(area.Left + 16, area.Top + 16);
             BackColor = WindowColor;
             ForeColor = MainText;
             DoubleBuffered = true;
@@ -85,24 +87,27 @@ namespace SysFloat.UI
             _powerSaving.CheckedChanged += (s, e) => UpdateEnabledState();
             _alerts.CheckedChanged += (s, e) => UpdateEnabledState();
 
-            using (var graphics = CreateGraphics()) _scale = Math.Max(1f, graphics.DpiX / 96f);
-            FitToScreen();
-            ApplyScaleAndLayout();
             UpdateEnabledState();
         }
 
-        // 高 DPI 小屏放不下整窗时按比例整体缩小对话框（含字体），布局坐标不变。
-        private void FitToScreen()
+        protected override void OnLoad(EventArgs e)
         {
-            var work = Screen.FromControl(this).WorkingArea;
-            float fit = Math.Min(1f, Math.Min(work.Width / (LogicalWidth * _scale),
-                work.Height / (LogicalHeight * _scale)));
-            _scale = Math.Max(0.75f, _scale * fit);
+            base.OnLoad(e);
+            FitToScreen(Screen.FromControl(this).WorkingArea, DeviceDpi);
+        }
+
+        private void FitToScreen(Rectangle work, int dpi)
+        {
+            int gutter = Math.Max(8, dpi / 6);
+            var available = ManagementDialog.Fit(work.Size, work.Size, gutter);
+            _scale = Math.Min(dpi / 96f, Math.Min(available.Width / (float)LogicalWidth,
+                available.Height / (float)LogicalHeight));
+            ApplyScaleAndLayout();
+            Location = new Point(work.Left + (work.Width - Width) / 2, work.Top + (work.Height - Height) / 2);
         }
 
         private void ApplyScaleAndLayout()
         {
-            _scale = Math.Max(0.75f, _scale);
             foreach (var previousFont in _ownedFonts) previousFont.Dispose();
             _ownedFonts.Clear();
             ClientSize = ScaledSize(LogicalWidth, LogicalHeight);
@@ -228,9 +233,7 @@ namespace SysFloat.UI
         protected override void OnDpiChanged(DpiChangedEventArgs e)
         {
             base.OnDpiChanged(e);
-            _scale = Math.Max(1f, e.DeviceDpiNew / 96f);
-            FitToScreen();
-            ApplyScaleAndLayout();
+            FitToScreen(Screen.FromRectangle(e.SuggestedRectangle).WorkingArea, e.DeviceDpiNew);
         }
 
         protected override void Dispose(bool disposing)

@@ -35,7 +35,6 @@ namespace SysFloat.UI
 
             void Layout()
             {
-                int unit = Math.Max(1, menu.DeviceDpi) / 96;
                 float scale = Math.Max(96, menu.DeviceDpi) / 96f;
                 int Inset(int size) => (int)Math.Round(size * scale);
                 var padding = new Padding(Inset(5), Inset(5), Inset(5), Inset(6));
@@ -43,10 +42,10 @@ namespace SysFloat.UI
                 foreach (ToolStripItem item in menu.Items)
                 {
                     if (item is ToolStripSeparator) continue;
-                    item.Margin = new Padding(0, unit, 0, unit);
+                    item.Margin = Padding.Empty;
                     item.Padding = item is ToolStripLabel
-                        ? new Padding(Inset(10), Inset(5), Inset(18), Inset(2))
-                        : new Padding(Inset(8), Inset(6), Inset(20), Inset(6));
+                        ? new Padding(0, Inset(5), Inset(16), Inset(1))
+                        : new Padding(Inset(8), Inset(3), Inset(20), Inset(3));
                 }
             }
 

@@ -196,8 +196,6 @@ namespace SysFloat
             resource.DropDownItems.Add(TrayMenuItem("menu.opacity75", (s, e) => { _widgetForm.SetOpacity(WidgetOpacity.Percent75); UpdateTrayMenuChecks(menu); }));
             resource.DropDownItems.Add(TrayMenuItem("menu.opacity50", (s, e) => { _widgetForm.SetOpacity(WidgetOpacity.Percent50); UpdateTrayMenuChecks(menu); }));
 
-            menu.Items.Add(new ToolStripSeparator());
-
             menu.Items.Add(TrayMenuItem("menu.monitorSettings", (s, e) => ShowMonitoringOptions()));
             menu.Items.Add(TrayMenuItem("menu.cleanMemory", (s, e) => CleanMemory()));
 

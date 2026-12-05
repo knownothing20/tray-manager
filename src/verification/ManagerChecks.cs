@@ -165,17 +165,21 @@ internal static class ManagerChecks
             var connection = Finish(TrayConnection.Connect(Beta));
             connections.Add(connection);
             Finish(connection.Send(1));
-            // Exercise the actual list with fixture entries, keeping personal tray labels out of screenshots.
-            typeof(ManagerPanels).GetField("inventoryTask", Private).SetValue(manager, new TaskCompletionSource<
-                System.Collections.Generic.List<ShellTrayInventory.Entry>>().Task);
+            // The real list renders this fixture snapshot without reading personal tray names.
+            var shellSnapshot = new TaskCompletionSource<System.Collections.Generic.List<ShellTrayInventory.Entry>>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            typeof(ManagerPanels).GetField("inventoryTask", Private).SetValue(manager, shellSnapshot.Task);
             manager.ShowTray();
             var panel = (Form)typeof(ManagerPanels).GetField("trayPanel", Private).GetValue(manager);
             var view = panel.Controls[0].Controls.OfType<ListView>().Single();
-            var row = new ListViewItem("Demo Alpha") { Group = view.Groups["overflow"],
-                Tag = new ShellTrayInventory.Entry("Demo Alpha", ShellTrayInventory.Area.Overflow) };
-            row.SubItems.Add("已折叠");
-            view.Items.Add(row);
-            row.Selected = true;
+            shellSnapshot.SetResult(new()
+            {
+                new ShellTrayInventory.Entry("Demo Alpha", ShellTrayInventory.Area.Overflow),
+                new ShellTrayInventory.Entry("Demo Gamma", ShellTrayInventory.Area.Visible)
+            });
+            if (!Wait(() => view.Items.Count == 3))
+                throw new InvalidOperationException("Tray inventory did not render both Windows groups");
+            view.Items.Cast<ListViewItem>().Single(item => item.Text == "Demo Alpha").Selected = true;
             var bar = panel.Controls[0].Controls.OfType<FlowLayoutPanel>().Last();
             if (bar.Controls[0].Text != "显示到任务栏…")
                 throw new InvalidOperationException("Standard icons must use Windows taskbar settings");
@@ -185,11 +189,12 @@ internal static class ManagerChecks
             manager.ShowWindows();
             var windowPanel = (Form)typeof(ManagerPanels).GetField("windowPanel", Private).GetValue(manager);
             var windowBody = windowPanel.Controls[0];
-            var search = windowBody.Controls.OfType<FlowLayoutPanel>().First().Controls.OfType<TextBox>().Single();
+            var search = windowBody.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<TextBox>().Single();
             search.Text = FixtureTitle;
             var displayed = windowBody.Controls.OfType<ListView>().Single();
             if (displayed.Items.Count != 1 || displayed.Items[0].Text != FixtureTitle)
                 throw new InvalidOperationException("Window search did not isolate the test fixture");
+            displayed.Items[0].Selected = true;
             CapturePanel(windowPanel, Path.Combine(output, "manager-windows.png"));
             windowPanel.Close();
 

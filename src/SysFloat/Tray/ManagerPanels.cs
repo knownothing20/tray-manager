@@ -156,17 +156,19 @@ namespace SysFloat.Tray
         private static TextBox SearchBox(string label) =>
             new TextBox { Dock = DockStyle.Top, PlaceholderText = label, AccessibleName = label, Margin = new Padding(0, 0, 0, 10) };
 
-        private static FlowLayoutPanel PanelHeader(Label caption, TextBox search)
+        private static TableLayoutPanel PanelHeader(Label caption, TextBox search)
         {
-            var header = new FlowLayoutPanel
+            var header = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill, AutoSize = true, WrapContents = false,
-                FlowDirection = FlowDirection.TopDown, Margin = Padding.Empty
+                Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1, RowCount = 2, Margin = Padding.Empty
             };
-            header.Controls.Add(caption);
-            header.Controls.Add(search);
-            header.ClientSizeChanged += (_, _) =>
-                search.Width = Math.Max(140, header.ClientSize.Width - 4);
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            search.Dock = DockStyle.Fill;
+            header.Controls.Add(caption, 0, 0);
+            header.Controls.Add(search, 0, 1);
             return header;
         }
 
@@ -209,8 +211,6 @@ namespace SysFloat.Tray
             if (SystemInformation.HighContrast) return;
             button.BackColor = TrayMenuRenderer.Accent;
             button.ForeColor = Color.White;
-            button.FlatAppearance.BorderColor = TrayMenuRenderer.Accent;
-            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(26, 75, 139);
             button.FlatAppearance.MouseDownBackColor = Color.FromArgb(20, 64, 121);
         }
 

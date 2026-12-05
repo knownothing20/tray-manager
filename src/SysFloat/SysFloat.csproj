@@ -6,7 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms><UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\SysFloat.ico</ApplicationIcon>
     <AssemblyName>tray-manager</AssemblyName><Product>tray-manager</Product><DebugType>none</DebugType>
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <RootNamespace>SysFloat</RootNamespace>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>

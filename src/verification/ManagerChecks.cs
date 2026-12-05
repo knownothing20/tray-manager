@@ -54,6 +54,10 @@ internal static class ManagerChecks
         var destination = Path.Combine(temp, "new.json");
         check(Migration.WriteNew(destination, "first") && !Migration.WriteNew(destination, "second") &&
             File.ReadAllText(destination) == "first", "configuration import is repeatable and preserves destination");
+        check(ManagementDialog.Fit(new Size(900, 675), new Size(1920, 1040), 16) == new Size(900, 675),
+            "manager fits its preferred size on a roomy display");
+        check(ManagementDialog.Fit(new Size(1800, 1350), new Size(1280, 720), 32) == new Size(1216, 656),
+            "manager caps both dimensions on a small high-DPI work area");
 
         if (!interactive) return;
         string ready = Path.Combine(temp, "fixture.ready");
@@ -171,18 +175,25 @@ internal static class ManagerChecks
             typeof(ManagerPanels).GetField("inventoryTask", Private).SetValue(manager, shellSnapshot.Task);
             manager.ShowTray();
             var panel = (Form)typeof(ManagerPanels).GetField("trayPanel", Private).GetValue(manager);
-            var view = panel.Controls[0].Controls.OfType<ListView>().Single();
+            var view = panel.Controls[0].Controls.OfType<ManagementGrid>().Single();
+            var longLabel = "Demo Alpha · " + string.Concat(Enumerable.Repeat("后台状态与资源监控状态报告 ", 7));
+            var longEntry = new ShellTrayInventory.Entry(longLabel, ShellTrayInventory.Area.Overflow);
             shellSnapshot.SetResult(new()
             {
-                new ShellTrayInventory.Entry("Demo Alpha", ShellTrayInventory.Area.Overflow),
+                longEntry,
                 new ShellTrayInventory.Entry("Demo Gamma", ShellTrayInventory.Area.Visible)
             });
-            if (!Wait(() => view.Items.Count == 3))
+            if (!Wait(() => view.EntryCount == 3))
                 throw new InvalidOperationException("Tray inventory did not render both Windows groups");
-            view.Items.Cast<ListViewItem>().Single(item => item.Text == "Demo Alpha").Selected = true;
+            view.SelectEntry(longEntry);
             var bar = panel.Controls[0].Controls.OfType<FlowLayoutPanel>().Last();
             if (bar.Controls[0].Text != "显示到任务栏…")
                 throw new InvalidOperationException("Standard icons must use Windows taskbar settings");
+            var detail = panel.Controls[0].Controls.OfType<TextBox>().Single();
+            if (detail.Text != longLabel || !detail.ReadOnly || !detail.WordWrap ||
+                view.Selection?.Cells[0].ToolTipText != longLabel)
+                throw new InvalidOperationException("The long tray label was not retained in the full-name field");
+            VerifyPanelLayout(panel, view, bar);
             CapturePanel(panel, Path.Combine(output, "manager-tray.png"));
             panel.Close();
 
@@ -191,13 +202,22 @@ internal static class ManagerChecks
             var windowBody = windowPanel.Controls[0];
             var search = windowBody.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<TextBox>().Single();
             search.Text = FixtureTitle;
-            var displayed = windowBody.Controls.OfType<ListView>().Single();
-            if (displayed.Items.Count != 1 || displayed.Items[0].Text != FixtureTitle)
+            var displayed = windowBody.Controls.OfType<ManagementGrid>().Single();
+            var results = displayed.Rows.Cast<DataGridViewRow>().Where(row => row.Tag != null).ToArray();
+            if (results.Length != 1 || !Equals(results[0].Cells[0].Value, FixtureTitle))
                 throw new InvalidOperationException("Window search did not isolate the test fixture");
-            displayed.Items[0].Selected = true;
+            displayed.SelectEntry(results[0].Tag);
+            VerifyPanelLayout(windowPanel, displayed, windowBody.Controls.OfType<FlowLayoutPanel>().Single());
             CapturePanel(windowPanel, Path.Combine(output, "manager-windows.png"));
             windowPanel.Close();
 
+            using (var options = new MonitoringOptionsDialog(new AppSettings()))
+            {
+                options.Show();
+                Wait(() => false, 160);
+                Capture(options, Path.Combine(output, "manager-monitor-settings.png"));
+                options.Close();
+            }
             widget.ShowWidget(false);
             Wait(() => false, 4200);
             Capture(widget, Path.Combine(output, "manager-widget.png"));
@@ -205,12 +225,32 @@ internal static class ManagerChecks
         finally { typeof(TrayApplicationContext).GetMethod("ExitThreadCore", Private).Invoke(context, null); }
     }
 
+    private static void VerifyPanelLayout(Form panel, ManagementGrid grid, FlowLayoutPanel actions)
+    {
+        var original = panel.Size;
+        foreach (var size in new[] { original, panel.MinimumSize })
+        {
+            panel.Size = size;
+            Wait(() => false, 120);
+            if (!Screen.FromControl(panel).WorkingArea.Contains(panel.Bounds) ||
+                grid.Height < grid.ColumnHeadersHeight + grid.Font.Height ||
+                grid.Columns.Cast<DataGridViewColumn>().Sum(column => column.Width) > grid.ClientSize.Width ||
+                actions.Controls.Cast<Control>().Any(button => !actions.ClientRectangle.Contains(button.Bounds)))
+                throw new InvalidOperationException($"Manager layout clips controls at {size}");
+        }
+        panel.Size = original;
+    }
+
     private static void CapturePanel(Form panel, string path)
     {
         Wait(() => false, 160);
         using var image = new Bitmap(panel.ClientSize.Width, panel.ClientSize.Height);
         panel.Controls[0].DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
-        if (image.GetPixel(8, 8).GetBrightness() < 0.3f)
+        var sampledColors = new System.Collections.Generic.HashSet<int>();
+        for (int y = 8; y < image.Height; y += 13)
+            for (int x = 8; x < image.Width; x += 13)
+                sampledColors.Add(image.GetPixel(x, y).ToArgb());
+        if (sampledColors.Count < 4)
             throw new InvalidOperationException("Manager panel screenshot has no rendered client area");
         image.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }

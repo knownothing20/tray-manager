@@ -97,24 +97,21 @@ namespace SysFloat.Tray
             if (count != 0) Status(L("有窗口仍在等待响应。再次启动可重试恢复。", "Some windows are still responding. Relaunch to retry recovery."));
         }
 
-        private static Form Panel(string title, int height)
-        {
-            return new Form
-            {
-                Text = title + " · tray-manager", StartPosition = FormStartPosition.CenterScreen,
-                ClientSize = new Size(700, height), MinimumSize = new Size(610, 420), ShowIcon = false,
-                BackColor = SystemInformation.HighContrast ? SystemColors.Window : TrayMenuRenderer.Surface,
-                ForeColor = SystemInformation.HighContrast ? SystemColors.WindowText : TrayMenuRenderer.Text,
-                AutoScaleMode = AutoScaleMode.Dpi, AutoScaleDimensions = new SizeF(96, 96)
-            };
-        }
+        private static Form Panel(string title, int height) =>
+            new ManagementDialog(title, new Size(900, height), new Size(625, 440));
 
-        private static TableLayoutPanel Layout(Form form)
+        private static TableLayoutPanel Layout(Form form, bool withDetails = false)
         {
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(20, 16, 20, 16), ColumnCount = 1, RowCount = 3 };
+            var layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 18),
+                ColumnCount = 1, RowCount = withDetails ? 4 : 3
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            if (withDetails) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             form.Controls.Add(layout);
             return layout;
         }
@@ -122,8 +119,8 @@ namespace SysFloat.Tray
         private static Label Hint(string text) => new Label
         {
             Text = text, AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(3, 0, 3, 12),
-            ForeColor = SystemInformation.HighContrast ? SystemColors.WindowText : TrayMenuRenderer.Quiet,
-            MaximumSize = new Size(620, 0)
+            ForeColor = SettingsSurface.Muted,
+            MaximumSize = new Size(800, 0)
         };
 
         private static FlowLayoutPanel Actions() => new FlowLayoutPanel
@@ -131,16 +128,10 @@ namespace SysFloat.Tray
             AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0, 8, 0, 0)
         };
 
-        private static Button AddButton(FlowLayoutPanel bar, string text, EventHandler click)
+        private static Button AddButton(FlowLayoutPanel bar, string text, EventHandler click, bool primary = false)
         {
             var button = new Button { AutoSize = true, Text = text, Padding = new Padding(5, 2, 5, 2) };
-            if (!SystemInformation.HighContrast)
-            {
-                button.FlatStyle = FlatStyle.Flat;
-                button.FlatAppearance.BorderColor = TrayMenuRenderer.Line;
-                button.FlatAppearance.MouseOverBackColor = TrayMenuRenderer.Selection;
-                button.BackColor = Color.White;
-            }
+            SettingsSurface.StyleButton(button, primary);
             button.Margin = new Padding(0, 3, 8, 3);
             button.Click += click;
             bar.Controls.Add(button);
@@ -154,75 +145,70 @@ namespace SysFloat.Tray
         }
 
         private static TextBox SearchBox(string label) =>
-            new TextBox { Dock = DockStyle.Top, PlaceholderText = label, AccessibleName = label, Margin = new Padding(0, 0, 0, 10) };
+            new TextBox
+            {
+                Dock = DockStyle.Fill, PlaceholderText = label, AccessibleName = label, Margin = new Padding(0, 0, 0, 10),
+                BackColor = SettingsSurface.Input, ForeColor = SettingsSurface.Text, BorderStyle = BorderStyle.FixedSingle
+            };
 
-        private static TableLayoutPanel PanelHeader(Label caption, TextBox search)
+        private static TableLayoutPanel PanelHeader(string title, Label caption, TextBox search)
         {
             var header = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 1, RowCount = 2, Margin = Padding.Empty
+                ColumnCount = 1, RowCount = 3, Margin = Padding.Empty
             };
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            search.Dock = DockStyle.Fill;
-            header.Controls.Add(caption, 0, 0);
-            header.Controls.Add(search, 0, 1);
+            for (int i = 0; i < 3; i++) header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var titleFont = new Font(SystemFonts.MessageBoxFont.FontFamily, 14, FontStyle.Bold);
+            var heading = new Label
+            {
+                AutoSize = true, Text = title, ForeColor = SettingsSurface.Text, Margin = new Padding(0, 0, 0, 5),
+                Font = titleFont
+            };
+            heading.Disposed += (_, _) => titleFont.Dispose();
+            header.Controls.Add(heading, 0, 0);
+            header.Controls.Add(caption, 0, 1);
+            header.Controls.Add(search, 0, 2);
+            header.ClientSizeChanged += (_, _) =>
+                caption.MaximumSize = new Size(Math.Max(120, header.ClientSize.Width - caption.Margin.Horizontal), 0);
             return header;
         }
 
-        private static ListView Details(string name, string secondary)
+        private static TextBox DetailBox()
         {
-            var list = new ListView
+            var detail = new TextBox
             {
-                Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false,
-                MultiSelect = false, ShowItemToolTips = true, BorderStyle = BorderStyle.FixedSingle,
-                AccessibleName = name, Margin = Padding.Empty
+                ReadOnly = true, Multiline = true, WordWrap = true, ScrollBars = ScrollBars.Vertical,
+                BackColor = SettingsSurface.Input, ForeColor = SettingsSurface.Text, BorderStyle = BorderStyle.FixedSingle,
+                AccessibleName = L("所选项目的完整名称", "Full name of the selected item"),
+                Dock = DockStyle.Top, Height = 48, Margin = new Padding(0, 10, 0, 0)
             };
-            list.Columns.Add(name);
-            list.Columns.Add(secondary);
-            void SizeColumns()
-            {
-                int available = Math.Max(210, list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 2);
-                list.Columns[0].Width = available * 66 / 100;
-                list.Columns[1].Width = available - list.Columns[0].Width;
-            }
-            list.ClientSizeChanged += (_, _) => SizeColumns();
-            SizeColumns();
-            return list;
+            return detail;
         }
 
-        private static object Selected(ListView list) =>
-            list.SelectedItems.Count == 0 ? null : list.SelectedItems[0].Tag;
-
-        private static void Row(ListView list, ListViewGroup group, string label, string state, object value)
+        private static void ShowDetail(ManagementGrid list, TextBox detail)
         {
-            var item = new ListViewItem(label) { Tag = value, Group = group, ToolTipText = label };
-            item.SubItems.Add(state);
-            list.Items.Add(item);
+            detail.Text = list.Selection?.Cells[0].ToolTipText ?? L("选择一行查看完整名称。", "Select a row to see its full name.");
+            detail.SelectionStart = 0;
+            detail.SelectionLength = 0;
         }
+
+        private static object Selected(ManagementGrid list) => list.Selection?.Tag;
 
         private static bool Matches(string query, string text) =>
             string.IsNullOrEmpty(query) || (text?.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) ?? -1) >= 0;
 
-        private static void Primary(Button button)
-        {
-            if (SystemInformation.HighContrast) return;
-            button.BackColor = TrayMenuRenderer.Accent;
-            button.ForeColor = Color.White;
-            button.FlatAppearance.MouseDownBackColor = Color.FromArgb(20, 64, 121);
-        }
-
         public void ShowWindows()
         {
             if (windowPanel != null) { Focus(windowPanel); return; }
-            var form = windowPanel = Panel(L("窗口管理", "Window manager"), 455);
+            var form = windowPanel = Panel(L("窗口管理", "Window manager"), 610);
             form.FormClosed += (_, _) => windowPanel = null;
-            var layout = Layout(form);
-            var list = Details(L("窗口", "Window"), L("程序", "Application"));
-            var hiddenGroup = list.Groups.Add("hidden", L("已隐藏", "Hidden"));
-            var normalGroup = list.Groups.Add("visible", L("可操作的窗口", "Available windows"));
+            var layout = Layout(form, true);
+            var detail = DetailBox();
+            var list = new ManagementGrid(L("窗口", "Window"), L("程序", "Application"));
+            var hiddenGroup = L("已隐藏", "Hidden");
+            var normalGroup = L("可操作的窗口", "Available windows");
             var search = SearchBox(L("搜索窗口或程序", "Search windows or apps"));
             var caption = Hint("");
             var bar = Actions();
@@ -230,9 +216,10 @@ namespace SysFloat.Tray
             var hidden = Array.Empty<WindowManager.HiddenWindow>();
             string failure = null;
 
-            layout.Controls.Add(PanelHeader(caption, search), 0, 0);
+            layout.Controls.Add(PanelHeader(L("窗口管理", "Window manager"), caption, search), 0, 0);
             layout.Controls.Add(list, 0, 1);
-            layout.Controls.Add(bar, 0, 2);
+            layout.Controls.Add(detail, 0, 2);
+            layout.Controls.Add(bar, 0, 3);
 
             void Refresh()
             {
@@ -244,17 +231,18 @@ namespace SysFloat.Tray
             void Render()
             {
                 string query = search.Text.Trim();
-                list.BeginUpdate();
+                list.SuspendLayout();
                 try
                 {
-                    list.Items.Clear();
+                    list.ClearEntries();
                     foreach (var entry in hidden.Where(entry => Matches(query, entry.Label)))
-                        Row(list, hiddenGroup, entry.Label ?? L("待恢复窗口", "Window awaiting recovery"), L("已隐藏", "Hidden"), entry);
+                        list.AddEntry(hiddenGroup, entry.Label ?? L("待恢复窗口", "Window awaiting recovery"), L("已隐藏", "Hidden"), entry);
                     foreach (var entry in visible.Where(entry => Matches(query, entry.Title) || Matches(query, Path.GetFileName(entry.File))))
-                        Row(list, normalGroup, entry.Title, Path.GetFileNameWithoutExtension(entry.File), entry);
+                        list.AddEntry(normalGroup, entry.Title, Path.GetFileNameWithoutExtension(entry.File), entry);
+                    list.SelectEntry(null);
                 }
-                finally { list.EndUpdate(); }
-                caption.Text = failure ?? (list.Items.Count > 0
+                finally { list.ResumeLayout(); }
+                caption.Text = failure ?? (list.EntryCount > 0
                     ? L("选择一个窗口进行隐藏或恢复。已隐藏的窗口也可从托盘菜单找回。",
                         "Select a window to hide or restore. Hidden windows are also in the tray menu.")
                     : query.Length == 0
@@ -274,8 +262,7 @@ namespace SysFloat.Tray
                 failure = result ? null : L("窗口可能已关闭或权限不足，未能完成操作。",
                     "The window may have closed or access was denied.");
                 Refresh();
-            });
-            Primary(action);
+            }, true);
             var rule = AddButton(bar, L("加入规则…", "Add rule…"), (_, _) =>
             {
                 if (Selected(list) is WindowManager.WindowEntry entry) ShowSettings(entry.File);
@@ -287,8 +274,9 @@ namespace SysFloat.Tray
                 action.Text = restore ? L("恢复窗口", "Restore window") : L("隐藏窗口", "Hide window");
                 action.Enabled = Selected(list) != null;
                 rule.Enabled = Selected(list) is WindowManager.WindowEntry;
+                ShowDetail(list, detail);
             }
-            list.SelectedIndexChanged += (_, _) => ClearSelectionState();
+            list.SelectionChanged += (_, _) => ClearSelectionState();
             search.TextChanged += (_, _) => { failure = null; Render(); ClearSelectionState(); };
             ClearSelectionState();
             form.Show();
@@ -298,20 +286,22 @@ namespace SysFloat.Tray
         public void ShowTray()
         {
             if (trayPanel != null) { Focus(trayPanel); return; }
-            var form = trayPanel = Panel(L("托盘管理", "Tray manager"), 495);
+            var form = trayPanel = Panel(L("托盘管理", "Tray manager"), 675);
             form.FormClosed += (_, _) => trayPanel = null;
-            var layout = Layout(form);
-            var list = Details(L("图标或入口", "Icon or shortcut"), L("状态", "Status"));
-            var adapters = list.Groups.Add("connected", L("可收纳的图标", "Collectible icons"));
-            var visible = list.Groups.Add("visible", L("Windows 通知区", "Windows notification area"));
-            var folded = list.Groups.Add("overflow", L("Windows 折叠区", "Windows overflow"));
-            var links = list.Groups.Add("shortcuts", L("快捷入口", "Shortcuts"));
+            var layout = Layout(form, true);
+            var detail = DetailBox();
+            var list = new ManagementGrid(L("图标或入口", "Icon or shortcut"), L("状态", "Status"));
+            var adapters = L("可收纳的图标", "Collectible icons");
+            var visible = L("Windows 通知区", "Windows notification area");
+            var folded = L("Windows 折叠区", "Windows overflow");
+            var links = L("快捷入口", "Shortcuts");
             var search = SearchBox(L("搜索图标或入口", "Search icons or shortcuts"));
             var caption = Hint("");
             var bar = Actions();
-            layout.Controls.Add(PanelHeader(caption, search), 0, 0);
+            layout.Controls.Add(PanelHeader(L("托盘管理", "Tray manager"), caption, search), 0, 0);
             layout.Controls.Add(list, 0, 1);
-            layout.Controls.Add(bar, 0, 2);
+            layout.Controls.Add(detail, 0, 2);
+            layout.Controls.Add(bar, 0, 3);
 
             List<ShellTrayInventory.Entry> shell = new();
             bool reading = false;
@@ -326,28 +316,26 @@ namespace SysFloat.Tray
                 object selection = Selected(list);
                 string query = search.Text.Trim();
                 rendering = true;
-                list.BeginUpdate();
+                list.SuspendLayout();
                 try
                 {
-                    list.Items.Clear();
+                    list.ClearEntries();
                     connections.RemoveAll(connection => !connection.Connected);
                     foreach (var connection in connections.OrderBy(c => c.Endpoint, StringComparer.CurrentCultureIgnoreCase))
                         if (Matches(query, connection.Endpoint))
-                            Row(list, adapters, connection.Endpoint,
+                            list.AddEntry(adapters, connection.Endpoint,
                                 connection.Hidden ? L("已收纳", "Collected") : L("图标显示中", "Icon visible"), connection);
-                    foreach (var entry in shell.OrderBy(e => e.Label, StringComparer.CurrentCultureIgnoreCase))
+                    foreach (var entry in shell.OrderBy(e => e.Location).ThenBy(e => e.Label, StringComparer.CurrentCultureIgnoreCase))
                         if (Matches(query, entry.Label))
-                            Row(list, entry.Location == ShellTrayInventory.Area.Overflow ? folded : visible, entry.Label,
+                            list.AddEntry(entry.Location == ShellTrayInventory.Area.Overflow ? folded : visible, entry.Label,
                                 entry.Location == ShellTrayInventory.Area.Overflow
                                     ? L("已折叠", "In overflow") : L("显示中", "Visible"), entry);
                     foreach (var shortcut in shortcuts.OrderBy(x => x.Label, StringComparer.CurrentCultureIgnoreCase))
                         if (Matches(query, shortcut.Label))
-                            Row(list, links, shortcut.Label, L("快捷入口", "Shortcut"), shortcut);
-                    if (selection != null)
-                        foreach (ListViewItem item in list.Items)
-                            if (Equals(item.Tag, selection)) { item.Selected = true; break; }
+                            list.AddEntry(links, shortcut.Label, L("快捷入口", "Shortcut"), shortcut);
+                    list.SelectEntry(selection);
                 }
-                finally { list.EndUpdate(); rendering = false; }
+                finally { list.ResumeLayout(); rendering = false; }
             }
 
             async Task Refresh(bool waitForOverflow = false)
@@ -423,8 +411,7 @@ namespace SysFloat.Tray
                     case ShellTrayInventory.Entry entry: OpenWindowsSettings(entry); break;
                     default: OpenWindowsSettings(null); break;
                 }
-            });
-            Primary(action);
+            }, true);
             makeShortcut = AddButton(bar, L("添加快捷入口…", "Add shortcut…"), (_, _) =>
             {
                 if (Selected(list) is Shortcut shortcut)
@@ -492,6 +479,7 @@ namespace SysFloat.Tray
             void UpdateActions()
             {
                 object value = Selected(list);
+                ShowDetail(list, detail);
                 action.Text = value switch
                 {
                     TrayConnection connection => connection.Hidden ? L("恢复图标", "Restore icon") : L("收纳图标", "Collect icon"),
@@ -512,17 +500,18 @@ namespace SysFloat.Tray
                     ShellTrayInventory.Entry _ => L("普通图标可在 Windows 设置中折叠或显示。",
                         "Use Windows settings to move standard icons to or from overflow."),
                     Shortcut _ => L("快捷入口可从主菜单直接启动程序。", "Shortcuts can launch apps from the main menu."),
-                    _ => list.Items.Count == 0 && search.TextLength > 0
+                    _ => list.EntryCount == 0 && search.TextLength > 0
                         ? L("没有匹配此搜索的图标。", "No tray icons match your search.")
                         : L("选择图标查看可用操作。读取任务栏箭头里的图标，请用「读取折叠区」。",
                             "Select an icon to see available actions. Use Read overflow to list icons behind the arrow.")
                 });
             }
 
-            list.SelectedIndexChanged += (_, _) => { if (rendering) return; if (!reading && !changing) notice = null; UpdateActions(); };
+            list.SelectionChanged += (_, _) => { if (rendering) return; if (!reading && !changing) notice = null; UpdateActions(); };
             search.TextChanged += (_, _) => { if (!reading) notice = null; Render(); UpdateActions(); };
-            list.DoubleClick += async (_, _) =>
+            list.CellDoubleClick += async (_, e) =>
             {
+                if (e.RowIndex < 0 || list.Rows[e.RowIndex].Tag == null) return;
                 if (Selected(list) is TrayConnection connection) await Run(connection, 3);
                 else if (Selected(list) != null) action.PerformClick();
             };
@@ -530,8 +519,9 @@ namespace SysFloat.Tray
             new TrayMenuRenderer().Style(menu);
             list.MouseDown += (_, e) =>
             {
-                if (e.Button == MouseButtons.Right && list.GetItemAt(e.X, e.Y) is ListViewItem clicked)
-                    clicked.Selected = true;
+                int row = list.HitTest(e.X, e.Y).RowIndex;
+                if (e.Button == MouseButtons.Right && row >= 0)
+                    list.SelectEntry(list.Rows[row].Tag);
             };
             menu.Opening += (_, e) => e.Cancel = Selected(list) is not TrayConnection;
             menu.Items.Add(L("原程序菜单", "Original menu"), null, async (_, _) =>
@@ -567,13 +557,14 @@ namespace SysFloat.Tray
                 Focus(settingsPanel);
                 return;
             }
-            var form = settingsPanel = Panel(L("规则与热键", "Rules and hotkeys"), 476);
+            var form = settingsPanel = Panel(L("规则与热键", "Rules and hotkeys"), 590);
             form.FormClosed += (_, _) => { settingsPanel = null; ruleEditor = null; };
             var layout = Layout(form);
             var header = Hint(L("保存规则后可开启自动隐藏。导入前会显示预览；已有配置不会被覆盖。",
                 "Save rules before enabling auto-hide. Imports show a preview and preserve existing settings."));
             var rules = ruleEditor = new TextBox { Dock = DockStyle.Fill, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Both,
-                WordWrap = false, Text = File.Exists(rulesPath) ? File.ReadAllText(rulesPath) : Migration.DefaultRules };
+                WordWrap = false, BackColor = SettingsSurface.Input, ForeColor = SettingsSurface.Text,
+                Text = File.Exists(rulesPath) ? File.ReadAllText(rulesPath) : Migration.DefaultRules };
             AppendRule(rules, addExe);
             var actions = Actions();
             layout.Controls.Add(header, 0, 0);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -11,12 +11,12 @@ namespace SysFloat.UI
     {
         private const int LogicalWidth = 520;
         private const int LogicalHeight = 656;
-        private static readonly Color WindowColor = Color.FromArgb(32, 38, 49);
-        private static readonly Color CardColor = Color.FromArgb(39, 46, 59);
-        private static readonly Color CardBorder = Color.FromArgb(53, 62, 78);
-        private static readonly Color MainText = Color.FromArgb(241, 244, 249);
-        private static readonly Color MutedText = Color.FromArgb(166, 176, 193);
-        private static readonly Color Accent = Color.FromArgb(72, 145, 239);
+        private static Color WindowColor => SettingsSurface.Window;
+        private static Color CardColor => SettingsSurface.Panel;
+        private static Color CardBorder => SettingsSurface.Border;
+        private static Color MainText => SettingsSurface.Text;
+        private static Color MutedText => SettingsSurface.Muted;
+        private static Color Accent => SettingsSurface.Accent;
 
         private readonly AppSettings _settings;
         private readonly ToggleControl _powerSaving;
@@ -37,7 +37,7 @@ namespace SysFloat.UI
         {
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
 
-            Text = "监控设置";
+            Text = UIStrings.Get("dlg.title");
             FormBorderStyle = FormBorderStyle.None;
             AutoScaleMode = AutoScaleMode.None;
             ShowInTaskbar = false;
@@ -58,8 +58,7 @@ namespace SysFloat.UI
 
             _save = new Button { Text = UIStrings.Get("dlg.save"), DialogResult = DialogResult.None, FlatStyle = FlatStyle.Flat,
                 BackColor = Accent, ForeColor = Color.White, UseVisualStyleBackColor = false, TabIndex = 8 };
-            _save.FlatAppearance.BorderSize = 0;
-            _save.FlatAppearance.MouseOverBackColor = Color.FromArgb(91, 160, 248);
+            SettingsSurface.StyleButton(_save, true);
             _save.Click += (s, e) =>
             {
                 SaveOptions();
@@ -69,9 +68,7 @@ namespace SysFloat.UI
 
             _cancel = new Button { Text = UIStrings.Get("dlg.cancel"), DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(45, 53, 67), ForeColor = MainText, UseVisualStyleBackColor = false, TabIndex = 9 };
-            _cancel.FlatAppearance.BorderColor = CardBorder;
-            _cancel.FlatAppearance.BorderSize = 1;
-            _cancel.FlatAppearance.MouseOverBackColor = Color.FromArgb(55, 65, 81);
+            SettingsSurface.StyleButton(_cancel);
 
             _close = new Button { Text = "×", DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat,
                 BackColor = WindowColor, ForeColor = MutedText, UseVisualStyleBackColor = false, TabStop = false };
@@ -97,8 +94,9 @@ namespace SysFloat.UI
         // 高 DPI 小屏放不下整窗时按比例整体缩小对话框（含字体），布局坐标不变。
         private void FitToScreen()
         {
-            float scaledHeight = LogicalHeight * _scale;
-            float fit = Math.Min(1f, Screen.PrimaryScreen.WorkingArea.Height / scaledHeight);
+            var work = Screen.FromControl(this).WorkingArea;
+            float fit = Math.Min(1f, Math.Min(work.Width / (LogicalWidth * _scale),
+                work.Height / (LogicalHeight * _scale)));
             _scale = Math.Max(0.75f, _scale * fit);
         }
 

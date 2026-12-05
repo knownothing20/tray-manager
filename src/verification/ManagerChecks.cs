@@ -215,7 +215,10 @@ internal static class ManagerChecks
             {
                 options.Show();
                 Wait(() => false, 160);
-                Capture(options, Path.Combine(output, "manager-monitor-settings.png"));
+                if (!Screen.FromControl(options).WorkingArea.Contains(options.Bounds) ||
+                    options.Controls.Cast<Control>().Any(control => !options.ClientRectangle.Contains(control.Bounds)))
+                    throw new InvalidOperationException("Monitoring settings exceed the visible work area or client area");
+                CaptureClient(options, options.ClientSize, Path.Combine(output, "manager-monitor-settings.png"));
                 options.Close();
             }
             widget.ShowWidget(false);
@@ -234,8 +237,10 @@ internal static class ManagerChecks
             Wait(() => false, 120);
             var workArea = Screen.FromControl(panel).WorkingArea;
             var clippedButton = actions.Controls.Cast<Control>().FirstOrDefault(button => !actions.ClientRectangle.Contains(button.Bounds));
+            var detail = actions.Parent.Controls.OfType<TextBox>().Single();
             int totalColumnWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(column => column.Width);
             if (!workArea.Contains(panel.Bounds) || grid.Height < grid.ColumnHeadersHeight + grid.Font.Height ||
+                detail.ClientSize.Height < 3 * detail.Font.Height ||
                 totalColumnWidth > grid.ClientSize.Width || clippedButton != null)
                 throw new InvalidOperationException($"Manager layout at {size}: window={panel.Bounds} workArea={workArea}, " +
                     $"grid={grid.ClientSize} columns={totalColumnWidth}, actions={actions.ClientRectangle} clipped={clippedButton?.Bounds}");
@@ -246,8 +251,13 @@ internal static class ManagerChecks
     private static void CapturePanel(Form panel, string path)
     {
         Wait(() => false, 160);
-        using var image = new Bitmap(panel.ClientSize.Width, panel.ClientSize.Height);
-        panel.Controls[0].DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
+        CaptureClient(panel.Controls[0], panel.ClientSize, path);
+    }
+
+    private static void CaptureClient(Control content, Size size, string path)
+    {
+        using var image = new Bitmap(size.Width, size.Height);
+        content.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
         var sampledColors = new System.Collections.Generic.HashSet<int>();
         for (int y = 8; y < image.Height; y += 13)
             for (int x = 8; x < image.Width; x += 13)

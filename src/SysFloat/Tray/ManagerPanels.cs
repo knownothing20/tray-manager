@@ -183,8 +183,10 @@ namespace SysFloat.Tray
                 ReadOnly = true, Multiline = true, WordWrap = true, ScrollBars = ScrollBars.Vertical,
                 BackColor = SettingsSurface.Input, ForeColor = SettingsSurface.Text, BorderStyle = BorderStyle.FixedSingle,
                 AccessibleName = L("所选项目的完整名称", "Full name of the selected item"),
-                Dock = DockStyle.Top, Height = 48, Margin = new Padding(0, 10, 0, 0)
+                Dock = DockStyle.Top, Margin = new Padding(0, 10, 0, 0)
             };
+            detail.Height = 3 * detail.Font.Height + 8;
+            detail.FontChanged += (_, _) => detail.Height = 3 * detail.Font.Height + 8;
             return detail;
         }
 

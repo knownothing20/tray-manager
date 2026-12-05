@@ -55,6 +55,9 @@ namespace SysFloat.Configuration
             { "memory.failed", "本次清理未完成。请稍后重试。" },
             { "memory.unavailable", "读取不可用" },
             { "menu.about", "关于" },
+            { "menu.appearance", "外观" },
+            { "menu.appearanceLight", "浅色" },
+            { "menu.appearanceDark", "深色" },
             { "menu.exit", "退出" },
 
             // 时区
@@ -166,6 +169,9 @@ namespace SysFloat.Configuration
             { "memory.failed", "Memory cleanup could not finish. Please try again later." },
             { "memory.unavailable", "Unavailable" },
             { "menu.about", "About" },
+            { "menu.appearance", "Appearance" },
+            { "menu.appearanceLight", "Light" },
+            { "menu.appearanceDark", "Dark" },
             { "menu.exit", "Exit" },
 
             { "zone.pacific", "Pacific" },

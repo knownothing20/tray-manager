@@ -2,21 +2,54 @@ using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using SysFloat.Configuration;
 
 namespace SysFloat.UI
 {
     internal static class SettingsSurface
     {
-        public static Color Window => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(32, 38, 49);
-        public static Color Panel => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(39, 46, 59);
-        public static Color Border => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(53, 62, 78);
-        public static Color Text => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(241, 244, 249);
-        public static Color Muted => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(166, 176, 193);
-        public static Color Accent => SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(72, 145, 239);
-        public static Color Input => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(31, 37, 48);
-        public static Color Selection => SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(49, 72, 105);
+        private static AppTheme theme;
+        private static event Action ThemeChanged;
+
+        public static AppTheme Theme
+        {
+            get => theme;
+            set
+            {
+                if (theme == value) return;
+                theme = value;
+                ThemeChanged?.Invoke();
+            }
+        }
+
+        private static Color Pick(int light, int dark) => Color.FromArgb(unchecked((int)0xff000000) | (Theme == AppTheme.Dark ? dark : light));
+
+        public static Color Window => SystemInformation.HighContrast ? SystemColors.Window : Pick(0xf8fafd, 0x202631);
+        public static Color Panel => SystemInformation.HighContrast ? SystemColors.Window : Pick(0xffffff, 0x272e3b);
+        public static Color Border => SystemInformation.HighContrast ? SystemColors.WindowText : Pick(0xd5dfeb, 0x353e4e);
+        public static Color Text => SystemInformation.HighContrast ? SystemColors.WindowText : Pick(0x1d2734, 0xf1f4f9);
+        public static Color Muted => SystemInformation.HighContrast ? SystemColors.WindowText : Pick(0x536376, 0xa6b0c1);
+        public static Color Accent => SystemInformation.HighContrast ? SystemColors.Highlight : Pick(0x1e5cb0, 0x4891ef);
+        public static Color AccentText => SystemInformation.HighContrast ? SystemColors.HighlightText : Pick(0xffffff, 0x0c1829);
+        public static Color AccentHover => SystemInformation.HighContrast ? Accent : Pick(0x194e95, 0x6ba9fa);
+        public static Color Input => SystemInformation.HighContrast ? SystemColors.Window : Pick(0xf1f5fa, 0x1f2530);
+        public static Color Selection => SystemInformation.HighContrast ? SystemColors.Highlight : Pick(0xe1ecfc, 0x314869);
         public static Color SelectedText => SystemInformation.HighContrast ? SystemColors.HighlightText : Text;
-        public static Color GroupText => SystemInformation.HighContrast ? Text : Color.FromArgb(170, 204, 245);
+        public static Color GroupText => SystemInformation.HighContrast ? Text : Pick(0x194e95, 0xaaccf5);
+        public static Color SwitchOff => SystemInformation.HighContrast ? SystemColors.GrayText : Pick(0x687b93, 0x4b5565);
+
+        public static void Bind(Control control, Action apply)
+        {
+            apply();
+            ThemeChanged += apply;
+            control.Disposed += (_, _) => ThemeChanged -= apply;
+        }
+
+        public static T StyleInput<T>(T control) where T : TextBoxBase
+        {
+            Bind(control, () => { control.BackColor = Input; control.ForeColor = Text; });
+            return control;
+        }
 
         internal static void StyleButton(Button button, bool primary = false)
         {
@@ -31,13 +64,13 @@ namespace SysFloat.UI
             {
                 bool active = primary && button.Enabled;
                 button.BackColor = active ? Accent : Panel;
-                button.ForeColor = active ? Color.FromArgb(12, 24, 41) : button.Enabled ? Text : Muted;
+                button.ForeColor = active ? AccentText : button.Enabled ? Text : Muted;
                 button.FlatAppearance.BorderColor = active ? Accent : Border;
-                button.FlatAppearance.MouseOverBackColor = active ? Color.FromArgb(107, 169, 250) : Selection;
-                button.FlatAppearance.MouseDownBackColor = active ? Color.FromArgb(88, 156, 245) : Input;
+                button.FlatAppearance.MouseOverBackColor = active ? AccentHover : Selection;
+                button.FlatAppearance.MouseDownBackColor = active ? Accent : Input;
             }
             button.EnabledChanged += (_, _) => Refresh();
-            Refresh();
+            Bind(button, Refresh);
         }
     }
 
@@ -51,8 +84,6 @@ namespace SysFloat.UI
             preferredClient = preferred;
             minimumFrame = minimum;
             Text = title + " · tray-manager";
-            BackColor = SettingsSurface.Window;
-            ForeColor = SettingsSurface.Text;
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = preferred;
@@ -62,13 +93,24 @@ namespace SysFloat.UI
             var screen = Screen.FromPoint(Cursor.Position).WorkingArea;
             Location = new Point(screen.Left + 16, screen.Top + 16);
             DoubleBuffered = true;
+            SettingsSurface.Bind(this, () =>
+            {
+                BackColor = SettingsSurface.Window;
+                ForeColor = SettingsSurface.Text;
+                if (IsHandleCreated) ApplyCaption();
+            });
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            ApplyCaption();
+        }
+
+        private void ApplyCaption()
+        {
             if (SystemInformation.HighContrast) return;
-            int darkTitleBar = 1;
+            int darkTitleBar = SettingsSurface.Theme == AppTheme.Dark ? 1 : 0;
             int captionColor = ColorTranslator.ToWin32(SettingsSurface.Window);
             int textColor = ColorTranslator.ToWin32(SettingsSurface.Text);
             DwmSetWindowAttribute(Handle, 20, ref darkTitleBar, sizeof(int));
@@ -120,26 +162,33 @@ namespace SysFloat.UI
             ShowCellToolTips = true;
             DoubleBuffered = true;
 
-            BackgroundColor = SettingsSurface.Panel;
             BorderStyle = BorderStyle.FixedSingle;
-            GridColor = SettingsSurface.Border;
             CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
             ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
             ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
-            DefaultCellStyle = MakeStyle(SettingsSurface.Panel, SettingsSurface.Text, true);
-            ColumnHeadersDefaultCellStyle = MakeStyle(SettingsSurface.Input, SettingsSurface.Muted, true);
             Columns.Add(new DataGridViewTextBoxColumn { HeaderText = name, FillWeight = 77, MinimumWidth = 140,
                 SortMode = DataGridViewColumnSortMode.NotSortable });
             Columns.Add(new DataGridViewTextBoxColumn { HeaderText = state, FillWeight = 23, MinimumWidth = 80,
                 SortMode = DataGridViewColumnSortMode.NotSortable });
+            SettingsSurface.Bind(this, ApplyPalette);
         }
 
-        private static DataGridViewCellStyle MakeStyle(Color background, Color text, bool wrap)
+        private void ApplyPalette()
+        {
+            BackgroundColor = SettingsSurface.Panel;
+            GridColor = SettingsSurface.Border;
+            DefaultCellStyle = MakeStyle(SettingsSurface.Panel, SettingsSurface.Text);
+            ColumnHeadersDefaultCellStyle = MakeStyle(SettingsSurface.Input, SettingsSurface.Muted);
+            foreach (DataGridViewRow row in Rows)
+                if (row.Tag == null) row.DefaultCellStyle = MakeStyle(SettingsSurface.Input, SettingsSurface.GroupText);
+        }
+
+        private static DataGridViewCellStyle MakeStyle(Color background, Color text)
         {
             return new DataGridViewCellStyle
             {
                 BackColor = background, ForeColor = text, SelectionBackColor = SettingsSurface.Selection,
-                SelectionForeColor = SettingsSurface.SelectedText, WrapMode = wrap ? DataGridViewTriState.True : DataGridViewTriState.False,
+                SelectionForeColor = SettingsSurface.SelectedText, WrapMode = DataGridViewTriState.True,
                 Padding = new Padding(10, 6, 10, 6), Alignment = DataGridViewContentAlignment.MiddleLeft
             };
         }
@@ -161,7 +210,7 @@ namespace SysFloat.UI
             {
                 currentSection = section;
                 int heading = Rows.Add(section, null);
-                Rows[heading].DefaultCellStyle = MakeStyle(SettingsSurface.Input, SettingsSurface.GroupText, true);
+                Rows[heading].DefaultCellStyle = MakeStyle(SettingsSurface.Input, SettingsSurface.GroupText);
             }
 
             // Very long tooltips have a full, copyable field below the list.

@@ -116,12 +116,16 @@ namespace SysFloat.Tray
             return layout;
         }
 
-        private static Label Hint(string text) => new Label
+        private static Label Hint(string text)
         {
-            Text = text, AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(3, 0, 3, 12),
-            ForeColor = SettingsSurface.Muted,
-            MaximumSize = new Size(800, 0)
-        };
+            var label = new Label
+            {
+                Text = text, AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(3, 0, 3, 12),
+                MaximumSize = new Size(800, 0)
+            };
+            SettingsSurface.Bind(label, () => label.ForeColor = SettingsSurface.Muted);
+            return label;
+        }
 
         private static FlowLayoutPanel Actions() => new FlowLayoutPanel
         {
@@ -146,11 +150,11 @@ namespace SysFloat.Tray
         }
 
         private static TextBox SearchBox(string label) =>
-            new TextBox
+            SettingsSurface.StyleInput(new TextBox
             {
                 Dock = DockStyle.Fill, PlaceholderText = label, AccessibleName = label, Margin = new Padding(0, 0, 0, 10),
-                BackColor = SettingsSurface.Input, ForeColor = SettingsSurface.Text, BorderStyle = BorderStyle.FixedSingle
-            };
+                BorderStyle = BorderStyle.FixedSingle
+            });
 
         private static TableLayoutPanel PanelHeader(string title, Label caption, TextBox search)
         {
@@ -164,7 +168,7 @@ namespace SysFloat.Tray
             var titleFont = new Font(SystemFonts.MessageBoxFont.FontFamily, 14, FontStyle.Bold);
             var heading = new Label
             {
-                AutoSize = true, Text = title, ForeColor = SettingsSurface.Text, Margin = new Padding(0, 0, 0, 5),
+                AutoSize = true, Text = title, Margin = new Padding(0, 0, 0, 5),
                 Font = titleFont
             };
             heading.Disposed += (_, _) => titleFont.Dispose();
@@ -181,13 +185,13 @@ namespace SysFloat.Tray
             var detail = new TextBox
             {
                 ReadOnly = true, Multiline = true, WordWrap = true, ScrollBars = ScrollBars.Vertical,
-                BackColor = SettingsSurface.Input, ForeColor = SettingsSurface.Text, BorderStyle = BorderStyle.FixedSingle,
+                BorderStyle = BorderStyle.FixedSingle,
                 AccessibleName = L("所选项目的完整名称", "Full name of the selected item"),
                 Dock = DockStyle.Top, Margin = new Padding(0, 10, 0, 0)
             };
             detail.Height = 3 * detail.Font.Height + 8;
             detail.FontChanged += (_, _) => detail.Height = 3 * detail.Font.Height + 8;
-            return detail;
+            return SettingsSurface.StyleInput(detail);
         }
 
         private static void ShowDetail(ManagementGrid list, TextBox detail)
@@ -564,9 +568,11 @@ namespace SysFloat.Tray
             var layout = Layout(form);
             var header = Hint(L("保存规则后可开启自动隐藏。导入前会显示预览；已有配置不会被覆盖。",
                 "Save rules before enabling auto-hide. Imports show a preview and preserve existing settings."));
-            var rules = ruleEditor = new TextBox { Dock = DockStyle.Fill, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Both,
-                WordWrap = false, BackColor = SettingsSurface.Input, ForeColor = SettingsSurface.Text,
-                Text = File.Exists(rulesPath) ? File.ReadAllText(rulesPath) : Migration.DefaultRules };
+            var rules = ruleEditor = SettingsSurface.StyleInput(new TextBox
+            {
+                Dock = DockStyle.Fill, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Both, WordWrap = false,
+                Text = File.Exists(rulesPath) ? File.ReadAllText(rulesPath) : Migration.DefaultRules
+            });
             AppendRule(rules, addExe);
             var actions = Actions();
             layout.Controls.Add(header, 0, 0);

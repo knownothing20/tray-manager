@@ -7,13 +7,6 @@ namespace SysFloat.UI
 {
     internal sealed class TrayMenuRenderer : ToolStripProfessionalRenderer
     {
-        public static readonly Color Surface = Color.FromArgb(252, 253, 255);
-        public static readonly Color Text = Color.FromArgb(29, 39, 52);
-        public static readonly Color Quiet = Color.FromArgb(83, 99, 118);
-        public static readonly Color Line = Color.FromArgb(222, 229, 237);
-        public static readonly Color Selection = Color.FromArgb(230, 239, 252);
-        public static readonly Color Accent = Color.FromArgb(29, 91, 167);
-
         public TrayMenuRenderer() { RoundedEdges = false; }
 
         internal void Style(ToolStripDropDown menu)
@@ -25,8 +18,12 @@ namespace SysFloat.UI
             }
 
             menu.Renderer = this;
-            menu.BackColor = Surface;
-            menu.ForeColor = Text;
+            SettingsSurface.Bind(menu, () =>
+            {
+                menu.BackColor = SettingsSurface.Window;
+                menu.ForeColor = SettingsSurface.Text;
+                menu.Invalidate();
+            });
             if (menu is ToolStripDropDownMenu items)
             {
                 items.ShowImageMargin = false;
@@ -68,7 +65,7 @@ namespace SysFloat.UI
 
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
-            using var brush = new SolidBrush(Surface);
+            using var brush = new SolidBrush(SettingsSurface.Window);
             e.Graphics.FillRectangle(brush, e.AffectedBounds);
         }
 
@@ -76,7 +73,7 @@ namespace SysFloat.UI
         {
             var rectangle = new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
             if (rectangle.Width < 20 || rectangle.Height < 20) return;
-            using var line = new Pen(Line);
+            using var line = new Pen(SettingsSurface.Border);
             using var path = Round(rectangle, Scale(e.ToolStrip, 12));
             var previous = e.Graphics.SmoothingMode;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -93,7 +90,7 @@ namespace SysFloat.UI
             bounds.Inflate(-Scale(e.ToolStrip, 2), 0);
             if (bounds.Width <= 0 || bounds.Height <= 0) return;
             using var path = Round(bounds, Scale(e.ToolStrip, 7));
-            using var brush = new SolidBrush(Selection);
+            using var brush = new SolidBrush(SettingsSurface.Selection);
             var previous = e.Graphics.SmoothingMode;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             e.Graphics.FillPath(brush, path);
@@ -102,7 +99,7 @@ namespace SysFloat.UI
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = e.Item is ToolStripLabel || !e.Item.Enabled ? Quiet : Text;
+            e.TextColor = e.Item is ToolStripLabel || !e.Item.Enabled ? SettingsSurface.Muted : SettingsSurface.Text;
             base.OnRenderItemText(e);
         }
 
@@ -110,7 +107,7 @@ namespace SysFloat.UI
         {
             var rect = e.ArrowRectangle;
             var center = new Point(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2);
-            using var pen = new Pen(Quiet, 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            using var pen = new Pen(SettingsSurface.Muted, 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             int dx = Scale(e.Item.Owner, 2), dy = Scale(e.Item.Owner, 4);
             int direction = e.Direction == ArrowDirection.Left ? -1 : 1;
             var previous = e.Graphics.SmoothingMode;
@@ -126,7 +123,7 @@ namespace SysFloat.UI
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
-            using var pen = new Pen(Line);
+            using var pen = new Pen(SettingsSurface.Border);
             int inset = Scale(e.ToolStrip, 9);
             int top = e.Item.Height / 2;
             e.Graphics.DrawLine(pen, inset, top, e.Item.Width - inset, top);
@@ -139,7 +136,7 @@ namespace SysFloat.UI
             int x = r.Left + r.Width / 2;
             int y = r.Top + r.Height / 2;
             int size = Scale(e.ToolStrip, 3);
-            using var pen = new Pen(Accent, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            using var pen = new Pen(SettingsSurface.Accent, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             e.Graphics.DrawLines(pen, new[] { new Point(x-size, y), new Point(x, y+size), new Point(x+size+2, y-size-1) });
         }
 

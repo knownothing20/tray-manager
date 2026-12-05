@@ -58,6 +58,14 @@ internal static class ManagerChecks
             "manager fits its preferred size on a roomy display");
         check(ManagementDialog.Fit(new Size(1800, 1350), new Size(1280, 720), 32) == new Size(1216, 656),
             "manager caps both dimensions on a small high-DPI work area");
+        var appearanceStore = new SettingsStore(Path.Combine(temp, "appearance.json"));
+        File.WriteAllText(appearanceStore.SettingsPath, "{\"visible\":false}");
+        check(appearanceStore.Load().Theme == AppTheme.Light, "configs without an appearance preference use light");
+        appearanceStore.Save(new AppSettings { Theme = AppTheme.Dark });
+        check(appearanceStore.Load().Theme == AppTheme.Dark, "appearance preference survives a settings reload");
+        var invalidAppearance = new AppSettings { Theme = (AppTheme)99 };
+        invalidAppearance.Normalize();
+        check(invalidAppearance.Theme == AppTheme.Light, "invalid appearance preference falls back to light");
 
         if (!interactive) return;
         string ready = Path.Combine(temp, "fixture.ready");
@@ -159,10 +167,9 @@ internal static class ManagerChecks
             var sections = menu.Items.OfType<ToolStripLabel>().Select(item => item.Text).ToArray();
             if (!sections.SequenceEqual(new[] { "窗口", "托盘", "监控", "应用" }))
                 throw new InvalidOperationException("Tray menu group order differs");
-            menu.Show(new Point(60, 60));
-            Wait(() => false, 120);
-            Capture(menu, Path.Combine(output, "manager-menu.png"));
-            menu.Close();
+            var appearance = menu.Items.OfType<ToolStripMenuItem>().Single(item => Equals(item.Tag, "menu.appearance"));
+            var light = appearance.DropDownItems.OfType<ToolStripMenuItem>().Single(item => Equals(item.Tag, "menu.appearanceLight"));
+            var dark = appearance.DropDownItems.OfType<ToolStripMenuItem>().Single(item => Equals(item.Tag, "menu.appearanceDark"));
 
             var connections = (System.Collections.Generic.List<TrayConnection>)typeof(ManagerPanels)
                 .GetField("connections", Private).GetValue(manager);
@@ -193,10 +200,6 @@ internal static class ManagerChecks
             if (detail.Text != longLabel || !detail.ReadOnly || !detail.WordWrap ||
                 view.Selection?.Cells[0].ToolTipText != longLabel)
                 throw new InvalidOperationException("The long tray label was not retained in the full-name field");
-            VerifyPanelLayout(panel, view, bar);
-            CapturePanel(panel, Path.Combine(output, "manager-tray.png"));
-            panel.Close();
-
             manager.ShowWindows();
             var windowPanel = (Form)typeof(ManagerPanels).GetField("windowPanel", Private).GetValue(manager);
             var windowBody = windowPanel.Controls[0];
@@ -207,10 +210,6 @@ internal static class ManagerChecks
             if (results.Length != 1 || !Equals(results[0].Cells[0].Value, FixtureTitle))
                 throw new InvalidOperationException("Window search did not isolate the test fixture");
             displayed.SelectEntry(results[0].Tag);
-            VerifyPanelLayout(windowPanel, displayed, windowBody.Controls.OfType<FlowLayoutPanel>().Single());
-            CapturePanel(windowPanel, Path.Combine(output, "manager-windows.png"));
-            windowPanel.Close();
-
             using (var options = new MonitoringOptionsDialog(new AppSettings()))
             {
                 options.Show();
@@ -220,9 +219,34 @@ internal static class ManagerChecks
                 if (!workArea.Contains(options.Bounds) || clipped != null)
                     throw new InvalidOperationException($"Monitoring settings layout: window={options.Bounds} workArea={workArea}, " +
                         $"client={options.ClientRectangle} clipped={clipped?.Bounds}");
-                CaptureClient(options, options.ClientSize, Path.Combine(output, "manager-monitor-settings.png"));
+                var original = panel.BackColor;
+                foreach (var theme in new[] { AppTheme.Light, AppTheme.Dark })
+                {
+                    (theme == AppTheme.Light ? light : dark).PerformClick();
+                    if (store.Load().Theme != theme || light.Checked == dark.Checked || dark.Checked != (theme == AppTheme.Dark) ||
+                        panel.BackColor != SettingsSurface.Window || windowPanel.BackColor != SettingsSurface.Window ||
+                        options.BackColor != SettingsSurface.Window || menu.BackColor != SettingsSurface.Window ||
+                        view.BackgroundColor != SettingsSurface.Panel || detail.ForeColor != SettingsSurface.Text ||
+                        search.Text != FixtureTitle || detail.Text != longLabel ||
+                        (!SystemInformation.HighContrast && (panel.BackColor == original) != (theme == AppTheme.Light)))
+                        throw new InvalidOperationException($"Theme {theme} did not update the live surfaces and preserve selection");
+
+                    string suffix = theme == AppTheme.Dark ? "-dark" : "";
+                    menu.Show(new Point(60, 60));
+                    Wait(() => false, 120);
+                    Capture(menu, Path.Combine(output, $"manager-menu{suffix}.png"));
+                    menu.Close();
+                    VerifyPanelLayout(panel, view, bar);
+                    CapturePanel(panel, Path.Combine(output, $"manager-tray{suffix}.png"));
+                    VerifyPanelLayout(windowPanel, displayed, windowBody.Controls.OfType<FlowLayoutPanel>().Single());
+                    CapturePanel(windowPanel, Path.Combine(output, $"manager-windows{suffix}.png"));
+                    CaptureClient(options, options.ClientSize, Path.Combine(output, $"manager-monitor-settings{suffix}.png"));
+                }
+                light.PerformClick();
                 options.Close();
             }
+            windowPanel.Close();
+            panel.Close();
             widget.ShowWidget(false);
             Wait(() => false, 4200);
             Capture(widget, Path.Combine(output, "manager-widget.png"));

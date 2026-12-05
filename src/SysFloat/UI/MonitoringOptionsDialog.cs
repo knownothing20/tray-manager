@@ -44,8 +44,6 @@ namespace SysFloat.UI
             StartPosition = FormStartPosition.Manual;
             var area = Screen.FromPoint(Cursor.Position).WorkingArea;
             Location = new Point(area.Left + 16, area.Top + 16);
-            BackColor = WindowColor;
-            ForeColor = MainText;
             DoubleBuffered = true;
             KeyPreview = true;
 
@@ -58,8 +56,7 @@ namespace SysFloat.UI
             _zone = new TimeZoneSegmentControl(_settings.ClockZone);
             _language = new LanguageSegmentControl(_settings.Language);
 
-            _save = new Button { Text = UIStrings.Get("dlg.save"), DialogResult = DialogResult.None, FlatStyle = FlatStyle.Flat,
-                BackColor = Accent, ForeColor = Color.White, UseVisualStyleBackColor = false, TabIndex = 8 };
+            _save = new Button { Text = UIStrings.Get("dlg.save"), DialogResult = DialogResult.None, TabIndex = 8 };
             SettingsSurface.StyleButton(_save, true);
             _save.Click += (s, e) =>
             {
@@ -68,20 +65,28 @@ namespace SysFloat.UI
                 Close();
             };
 
-            _cancel = new Button { Text = UIStrings.Get("dlg.cancel"), DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(45, 53, 67), ForeColor = MainText, UseVisualStyleBackColor = false, TabIndex = 9 };
+            _cancel = new Button { Text = UIStrings.Get("dlg.cancel"), DialogResult = DialogResult.Cancel, TabIndex = 9 };
             SettingsSurface.StyleButton(_cancel);
 
             _close = new Button { Text = "×", DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat,
-                BackColor = WindowColor, ForeColor = MutedText, UseVisualStyleBackColor = false, TabStop = false };
+                UseVisualStyleBackColor = false, TabStop = false };
             _close.FlatAppearance.BorderSize = 0;
-            _close.FlatAppearance.MouseOverBackColor = Color.FromArgb(57, 65, 80);
 
-            Controls.AddRange(new Control[] { _powerSaving, _interval, _alerts, _threshold, _duration, _popup, _zone, _language, _save, _cancel, _close });
+            var cardFields = new Control[] { _powerSaving, _interval, _alerts, _threshold, _duration, _popup, _zone, _language };
+            Controls.AddRange(cardFields);
+            Controls.AddRange(new Control[] { _save, _cancel, _close });
             // 默认展示态不显示键盘焦点虚线框，键盘 Tab 导航仍可用。
             Shown += (s, e) => { ActiveControl = null; };
-            foreach (var control in new Control[] { _powerSaving, _interval, _alerts, _threshold, _duration, _popup, _zone, _language })
-                control.BackColor = CardColor;
+            SettingsSurface.Bind(this, () =>
+            {
+                BackColor = WindowColor;
+                ForeColor = MainText;
+                _close.BackColor = WindowColor;
+                _close.ForeColor = MutedText;
+                _close.FlatAppearance.MouseOverBackColor = SettingsSurface.Selection;
+                foreach (var control in cardFields) control.BackColor = CardColor;
+                Invalidate(true);
+            });
             AcceptButton = _save;
             CancelButton = _cancel;
             _powerSaving.CheckedChanged += (s, e) => UpdateEnabledState();
@@ -275,12 +280,12 @@ namespace SysFloat.UI
                 int trackH = Math.Max(18, (int)Math.Round(20 * scale));
                 int top = (Height - trackH) / 2;
                 int left = 0;
-                Color track = !Enabled ? Color.FromArgb(59, 66, 78) : _checked ? Accent : Color.FromArgb(75, 85, 101);
+                Color track = Enabled && _checked ? Accent : SettingsSurface.SwitchOff;
                 using (var path = CreateRoundPath(new Rectangle(left, top, trackW, trackH), trackH / 2))
                 using (var brush = new SolidBrush(track)) e.Graphics.FillPath(brush, path);
                 int knob = trackH - 4;
                 int knobX = _checked ? trackW - knob - 2 : 2;
-                using (var brush = new SolidBrush(Enabled ? Color.White : Color.FromArgb(177, 184, 195)))
+                using (var brush = new SolidBrush(SystemInformation.HighContrast ? SystemColors.HighlightText : Color.White))
                     e.Graphics.FillEllipse(brush, left + knobX, top + 2, knob, knob);
                 using (var brush = new SolidBrush(Enabled ? MainText : MutedText))
                     e.Graphics.DrawString(Text, Font, brush, trackW + (int)Math.Round(9 * scale), (Height - Font.Height) / 2f);
@@ -317,7 +322,7 @@ namespace SysFloat.UI
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
                 using (var path = CreateRoundPath(bounds, Math.Max(6, Height / 4)))
-                using (var brush = new SolidBrush(Enabled ? Color.FromArgb(31, 37, 48) : Color.FromArgb(34, 39, 48)))
+                using (var brush = new SolidBrush(SettingsSurface.Input))
                 using (var pen = new Pen(CardBorder))
                 {
                     e.Graphics.FillPath(brush, path);
@@ -331,11 +336,9 @@ namespace SysFloat.UI
                     if (selected)
                     {
                         using (var path = CreateRoundPath(rect, Math.Max(5, Height / 5)))
-                        using (var brush = new SolidBrush(Enabled ? Accent : Color.FromArgb(60, Accent))) e.Graphics.FillPath(brush, path);
+                        using (var brush = new SolidBrush(Enabled ? Accent : SettingsSurface.Selection)) e.Graphics.FillPath(brush, path);
                     }
-                    using (var brush = new SolidBrush(!Enabled
-                        ? (selected ? Color.FromArgb(170, 178, 192) : Color.FromArgb(105, 113, 128))
-                        : selected ? Color.White : MutedText))
+                    using (var brush = new SolidBrush(Enabled && selected ? SettingsSurface.AccentText : MutedText))
                     {
                         var size = e.Graphics.MeasureString(_labels[i], Font);
                         e.Graphics.DrawString(_labels[i], Font, brush, rect.X + (rect.Width - size.Width) / 2f, rect.Y + (rect.Height - size.Height) / 2f);
@@ -390,7 +393,7 @@ namespace SysFloat.UI
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
                 using (var path = CreateRoundPath(bounds, Math.Max(6, Height / 4)))
-                using (var brush = new SolidBrush(Enabled ? Color.FromArgb(31, 37, 48) : Color.FromArgb(34, 39, 48)))
+                using (var brush = new SolidBrush(SettingsSurface.Input))
                 using (var pen = new Pen(CardBorder))
                 {
                     e.Graphics.FillPath(brush, path);
@@ -404,11 +407,9 @@ namespace SysFloat.UI
                     if (selected)
                     {
                         using (var path = CreateRoundPath(rect, Math.Max(5, Height / 5)))
-                        using (var brush = new SolidBrush(Enabled ? Accent : Color.FromArgb(60, Accent))) e.Graphics.FillPath(brush, path);
+                        using (var brush = new SolidBrush(Enabled ? Accent : SettingsSurface.Selection)) e.Graphics.FillPath(brush, path);
                     }
-                    using (var brush = new SolidBrush(!Enabled
-                        ? (selected ? Color.FromArgb(170, 178, 192) : Color.FromArgb(105, 113, 128))
-                        : selected ? Color.White : MutedText))
+                    using (var brush = new SolidBrush(Enabled && selected ? SettingsSurface.AccentText : MutedText))
                     {
                         var size = e.Graphics.MeasureString(_labels[i], Font);
                         e.Graphics.DrawString(_labels[i], Font, brush, rect.X + (rect.Width - size.Width) / 2f, rect.Y + (rect.Height - size.Height) / 2f);
@@ -461,7 +462,7 @@ namespace SysFloat.UI
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
                 using (var path = CreateRoundPath(bounds, Math.Max(6, Height / 4)))
-                using (var brush = new SolidBrush(Enabled ? Color.FromArgb(31, 37, 48) : Color.FromArgb(34, 39, 48)))
+                using (var brush = new SolidBrush(SettingsSurface.Input))
                 using (var pen = new Pen(CardBorder))
                 {
                     e.Graphics.FillPath(brush, path);
@@ -476,11 +477,9 @@ namespace SysFloat.UI
                     {
                         // 禁用态也用淡填充显示已选档位，避免三项看起来完全一样。
                         using (var path = CreateRoundPath(rect, Math.Max(5, Height / 5)))
-                        using (var brush = new SolidBrush(Enabled ? Accent : Color.FromArgb(60, Accent))) e.Graphics.FillPath(brush, path);
+                        using (var brush = new SolidBrush(Enabled ? Accent : SettingsSurface.Selection)) e.Graphics.FillPath(brush, path);
                     }
-                    using (var brush = new SolidBrush(!Enabled
-                        ? (selected ? Color.FromArgb(170, 178, 192) : Color.FromArgb(105, 113, 128))
-                        : selected ? Color.White : MutedText))
+                    using (var brush = new SolidBrush(Enabled && selected ? SettingsSurface.AccentText : MutedText))
                     {
                         string text = UIStrings.Format("dlg.seconds", _options[i]);
                         var size = e.Graphics.MeasureString(text, Font);
@@ -546,7 +545,7 @@ namespace SysFloat.UI
                 var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
                 float scale = Font.Size / 14f;
                 using (var path = CreateRoundPath(bounds, Math.Max(5, (int)Math.Round(6 * scale))))
-                using (var brush = new SolidBrush(Enabled ? Color.FromArgb(31, 37, 48) : Color.FromArgb(34, 39, 48)))
+                using (var brush = new SolidBrush(SettingsSurface.Input))
                 using (var pen = new Pen(Focused ? Accent : CardBorder, Focused ? 1.5f : 1f))
                 {
                     e.Graphics.FillPath(brush, path);
@@ -556,7 +555,7 @@ namespace SysFloat.UI
                 int dividerX = Width - actionWidth;
                 using (var pen = new Pen(CardBorder)) e.Graphics.DrawLine(pen, dividerX, 1, dividerX, Height - 1);
                 int half = Height / 2;
-                using (var pen = new Pen(Enabled ? MutedText : Color.FromArgb(100, 107, 120), 1.4f))
+                using (var pen = new Pen(MutedText, 1.4f))
                 {
                     if (_hoverPlus && Enabled) DrawActionHighlight(e.Graphics, dividerX + 1, 1, actionWidth - 2, half - 1);
                     if (_hoverMinus && Enabled) DrawActionHighlight(e.Graphics, dividerX + 1, half, actionWidth - 2, Height - half - 1);
@@ -573,7 +572,7 @@ namespace SysFloat.UI
 
             private static void DrawActionHighlight(Graphics graphics, int x, int y, int width, int height)
             {
-                using (var brush = new SolidBrush(Color.FromArgb(53, 62, 78))) graphics.FillRectangle(brush, x, y, width, height);
+                using (var brush = new SolidBrush(SettingsSurface.Selection)) graphics.FillRectangle(brush, x, y, width, height);
             }
 
             protected override void OnMouseMove(MouseEventArgs e)

@@ -41,6 +41,12 @@ namespace SysFloat.Configuration
         English = 1
     }
 
+    public enum AppTheme
+    {
+        Light,
+        Dark
+    }
+
     public class AppSettings
     {
         public WidgetLayout Layout { get; set; } = WidgetLayout.Horizontal;
@@ -56,6 +62,7 @@ namespace SysFloat.Configuration
         public WidgetOpacity Opacity { get; set; } = WidgetOpacity.Opaque;
         public ClockTimeZone ClockZone { get; set; } = ClockTimeZone.Pacific;
         public UILanguage Language { get; set; } = DetectDefaultLanguage();
+        public AppTheme Theme { get; set; } = AppTheme.Light;
 
         /// <summary>按系统界面语言自动选择默认语言：中文系统用中文，其余用英文。</summary>
         public static UILanguage DetectDefaultLanguage()
@@ -92,6 +99,9 @@ namespace SysFloat.Configuration
 
             if (!Enum.IsDefined(typeof(UILanguage), Language))
                 Language = DetectDefaultLanguage();
+
+            if (!Enum.IsDefined(typeof(AppTheme), Theme))
+                Theme = AppTheme.Light;
 
             if (SamplingIntervalSeconds <= 1)
                 SamplingIntervalSeconds = 1;

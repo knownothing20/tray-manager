@@ -143,7 +143,8 @@ namespace SysFloat.UI
         private void SetupContextMenu()
         {
             _contextMenu = new ContextMenuStrip();
-            _contextMenu.Renderer = new DarkMenuRenderer();
+            var renderer = new TrayMenuRenderer();
+            renderer.Style(_contextMenu);
 
             _contextMenu.Items.Add(MenuItem("menu.show", (s, e) => ShowWidget()));
             _contextMenu.Items.Add(new ToolStripSeparator());
@@ -162,6 +163,7 @@ namespace SysFloat.UI
             scaleHintItem.Enabled = false;
             sizeMenu.DropDownItems.Add(scaleHintItem);
             _contextMenu.Items.Add(sizeMenu);
+            renderer.Style(sizeMenu.DropDown);
 
             _contextMenu.Items.Add(new ToolStripSeparator());
 
@@ -1481,68 +1483,5 @@ namespace SysFloat.UI
             }
             catch { return 1.0f; }
         }
-    }
-
-    public class DarkMenuRenderer : ToolStripProfessionalRenderer
-    {
-        public DarkMenuRenderer() : base(new DarkColorTable()) { }
-
-        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
-        {
-            e.ArrowColor = e.Item.Enabled ? Color.FromArgb(210, 218, 229) : Color.FromArgb(131, 140, 154);
-            base.OnRenderArrow(e);
-        }
-
-        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
-        {
-            if (e.Item.Enabled) e.TextColor = Color.FromArgb(240, 242, 245);
-            base.OnRenderItemText(e);
-        }
-
-        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
-        {
-            using (var brush = new SolidBrush(e.Item.Selected ? Color.FromArgb(40, 48, 60) : Color.FromArgb(30, 36, 46)))
-                e.Graphics.FillRectangle(brush, e.Item.ContentRectangle);
-        }
-
-        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
-        {
-            using (var pen = new Pen(Color.FromArgb(50, 58, 70)))
-                e.Graphics.DrawLine(pen, e.Item.ContentRectangle.Left + 4, e.Item.ContentRectangle.Top,
-                    e.Item.ContentRectangle.Right - 4, e.Item.ContentRectangle.Top);
-        }
-
-        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e)
-        {
-            using (var brush = new SolidBrush(Color.FromArgb(30, 36, 46)))
-                e.Graphics.FillRectangle(brush, e.ToolStrip.ClientRectangle);
-        }
-
-        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
-        {
-            using (var brush = new SolidBrush(Color.FromArgb(30, 36, 46)))
-                e.Graphics.FillRectangle(brush, e.AffectedBounds);
-        }
-
-        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
-        {
-            using (var brush = new SolidBrush(Color.FromArgb(67, 142, 255)))
-                e.Graphics.FillEllipse(brush, new Rectangle(e.ImageRectangle.X, e.ImageRectangle.Y + 2, 6, 6));
-        }
-    }
-
-    public class DarkColorTable : ProfessionalColorTable
-    {
-        public override Color MenuStripGradientBegin => Color.FromArgb(30, 36, 46);
-        public override Color MenuStripGradientEnd => Color.FromArgb(30, 36, 46);
-        public override Color MenuItemBorder => Color.FromArgb(67, 142, 255);
-        public override Color MenuItemSelected => Color.FromArgb(40, 48, 60);
-        public override Color MenuItemSelectedGradientBegin => Color.FromArgb(40, 48, 60);
-        public override Color MenuItemSelectedGradientEnd => Color.FromArgb(40, 48, 60);
-        public override Color MenuItemPressedGradientBegin => Color.FromArgb(30, 36, 46);
-        public override Color MenuItemPressedGradientEnd => Color.FromArgb(30, 36, 46);
-        public override Color ImageMarginGradientBegin => Color.FromArgb(30, 36, 46);
-        public override Color ImageMarginGradientMiddle => Color.FromArgb(30, 36, 46);
-        public override Color ImageMarginGradientEnd => Color.FromArgb(30, 36, 46);
     }
 }

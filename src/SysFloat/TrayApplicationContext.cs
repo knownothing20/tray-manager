@@ -39,6 +39,7 @@ namespace SysFloat
             _settings = _settingsStore.Load();
             _settings.Normalize();
             UIStrings.SetLanguage(_settings.Language);
+            SettingsSurface.Theme = _settings.Theme;
             _monitorService = new MonitorService();
             _manager = new ManagerPanels(Path.GetDirectoryName(_settingsStore.SettingsPath), _settingsStore.SettingsPath, ApplyImportedMonitor);
 
@@ -203,6 +204,10 @@ namespace SysFloat
 
             menu.Items.Add(Section("应用", "Application"));
             menu.Items.Add(ManagerItem("规则与热键…", "Rules and hotkeys…", (_, _) => _manager.ShowSettings()));
+            var appearance = TrayMenuItem("menu.appearance", null);
+            appearance.DropDownItems.Add(TrayMenuItem("menu.appearanceLight", (_, _) => SetTheme(AppTheme.Light)));
+            appearance.DropDownItems.Add(TrayMenuItem("menu.appearanceDark", (_, _) => SetTheme(AppTheme.Dark)));
+            menu.Items.Add(appearance);
             menu.Items.Add(TrayMenuItem("menu.autoStart", (s, e) =>
             {
                 StartupRegistration.SetEnabled(!StartupRegistration.IsEnabled());
@@ -218,7 +223,7 @@ namespace SysFloat
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(TrayMenuItem("menu.exit", OnExitClick));
 
-            foreach (var entry in new[] { hidden, collected, resource, sizeMenu }) renderer.Style(entry.DropDown);
+            foreach (var entry in new[] { hidden, collected, resource, sizeMenu, appearance }) renderer.Style(entry.DropDown);
 
             menu.Opening += (s, e) => UpdateTrayMenuChecks(menu);
 
@@ -228,6 +233,15 @@ namespace SysFloat
         private void UpdateTrayMenuChecks(ContextMenuStrip menu)
         {
             UpdateTrayItemsChecks(menu.Items);
+        }
+
+        private void SetTheme(AppTheme theme)
+        {
+            if (_settings.Theme == theme) return;
+            _settings.Theme = theme;
+            SettingsSurface.Theme = theme;
+            _settingsStore.Save(_settings);
+            UpdateTrayMenuChecks(_notifyIcon.ContextMenuStrip);
         }
 
         private void UpdateTrayItemsChecks(ToolStripItemCollection items)
@@ -250,6 +264,8 @@ namespace SysFloat
                             case "menu.snap": isChecked = _settings.SnapToEdges; break;
                             case "menu.edgeHide": isChecked = _settings.EdgeAutoHide; break;
                             case "menu.autoStart": isChecked = StartupRegistration.IsEnabled(); break;
+                            case "menu.appearanceLight": isChecked = _settings.Theme == AppTheme.Light; break;
+                            case "menu.appearanceDark": isChecked = _settings.Theme == AppTheme.Dark; break;
                             case "menu.opacityOpaque": isChecked = _settings.Opacity == WidgetOpacity.Opaque; break;
                             case "menu.opacity75": isChecked = _settings.Opacity == WidgetOpacity.Percent75; break;
                             case "menu.opacity50": isChecked = _settings.Opacity == WidgetOpacity.Percent50; break;
@@ -321,6 +337,7 @@ namespace SysFloat
             _settings = settings;
             _alertTracker.Reset();
             UIStrings.SetLanguage(settings.Language);
+            SettingsSurface.Theme = settings.Theme;
             CreateWidgetForm();
             if (settings.Visible) _widgetForm.ShowWidget(false);
             RefreshTrayLanguage();

@@ -17,6 +17,8 @@ tray-manager 是一款 Windows 桌面工具。你可以从系统托盘收起和�
 | --- | --- |
 | ![主托盘菜单](docs/images/main-menu.png) | ![托盘管理，使用测试图标](docs/images/tray-management.png) |
 
+![窗口管理，使用测试窗口](docs/images/window-management.png)
+
 ![监控悬浮条](docs/images/monitor.png)
 
 ### 安装与启动

@@ -232,11 +232,13 @@ internal static class ManagerChecks
         {
             panel.Size = size;
             Wait(() => false, 120);
-            if (!Screen.FromControl(panel).WorkingArea.Contains(panel.Bounds) ||
-                grid.Height < grid.ColumnHeadersHeight + grid.Font.Height ||
-                grid.Columns.Cast<DataGridViewColumn>().Sum(column => column.Width) > grid.ClientSize.Width ||
-                actions.Controls.Cast<Control>().Any(button => !actions.ClientRectangle.Contains(button.Bounds)))
-                throw new InvalidOperationException($"Manager layout clips controls at {size}");
+            var workArea = Screen.FromControl(panel).WorkingArea;
+            var clippedButton = actions.Controls.Cast<Control>().FirstOrDefault(button => !actions.ClientRectangle.Contains(button.Bounds));
+            int totalColumnWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(column => column.Width);
+            if (!workArea.Contains(panel.Bounds) || grid.Height < grid.ColumnHeadersHeight + grid.Font.Height ||
+                totalColumnWidth > grid.ClientSize.Width || clippedButton != null)
+                throw new InvalidOperationException($"Manager layout at {size}: window={panel.Bounds} workArea={workArea}, " +
+                    $"grid={grid.ClientSize} columns={totalColumnWidth}, actions={actions.ClientRectangle} clipped={clippedButton?.Bounds}");
         }
         panel.Size = original;
     }

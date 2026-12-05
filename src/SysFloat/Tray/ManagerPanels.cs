@@ -125,7 +125,8 @@ namespace SysFloat.Tray
 
         private static FlowLayoutPanel Actions() => new FlowLayoutPanel
         {
-            AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0, 8, 0, 0)
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill,
+            WrapContents = true, Margin = new Padding(0, 8, 0, 0)
         };
 
         private static Button AddButton(FlowLayoutPanel bar, string text, EventHandler click, bool primary = false)
@@ -443,9 +444,8 @@ namespace SysFloat.Tray
             AddButton(bar, L("接入应用…", "Connect app…"), async (sender, _) =>
             {
                 var button = (Button)sender;
-                using var prompt = Panel(L("接入托盘图标", "Connect tray icon"), 170);
-                prompt.ClientSize = new Size(430, 150);
-                prompt.MinimumSize = new Size(390, 180);
+                using var prompt = new ManagementDialog(L("接入托盘图标", "Connect tray icon"),
+                    new Size(430, 166), new Size(390, 180));
                 var input = SearchBox(L("例如应用提供的适配标识", "Adapter name supplied by the app"));
                 var stack = Layout(prompt);
                 stack.Controls.Add(Hint(L("输入应用提供的适配标识。每个图标使用独立标识。",

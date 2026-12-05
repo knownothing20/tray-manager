@@ -43,15 +43,19 @@ namespace SysFloat.UI
 
     internal sealed class ManagementDialog : Form
     {
+        private readonly Size preferredClient;
+        private readonly Size minimumFrame;
+
         public ManagementDialog(string title, Size preferred, Size minimum)
         {
+            preferredClient = preferred;
+            minimumFrame = minimum;
             Text = title + " · tray-manager";
             BackColor = SettingsSurface.Window;
             ForeColor = SettingsSurface.Text;
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = preferred;
-            MinimumSize = minimum;
             ShowIcon = false;
             StartPosition = FormStartPosition.Manual;
             // Seed the display before DPI-sensitive controls create their handles.
@@ -77,8 +81,8 @@ namespace SysFloat.UI
             base.OnLoad(e);
             var area = Screen.FromControl(this).WorkingArea;
             int gutter = Math.Max(8, LogicalToDeviceUnits(16));
-            MinimumSize = Fit(MinimumSize, area.Size, gutter);
-            Size = Fit(Size, area.Size, gutter);
+            MinimumSize = Fit(LogicalToDeviceUnits(minimumFrame), area.Size, gutter);
+            Size = Fit(SizeFromClientSize(LogicalToDeviceUnits(preferredClient)), area.Size, gutter);
             Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
         }
 

@@ -243,6 +243,12 @@ internal static class ManagerChecks
             if (!IsWindowVisible(fixture.Handle)) throw new InvalidOperationException("Opting out did not restore ordinary minimize");
             ShowWindowAsync(fixture.Handle, 9);
             displayed.SelectEntry(fixture);
+            windowActions.Controls.OfType<Button>().Single(button => button.Text == "收进托盘").PerformClick();
+            if (!Wait(() => !IsWindowVisible(fixture.Handle))) throw new InvalidOperationException("Collect to tray did not hide the window");
+            manager.PopulateHidden(restoreWindow.DropDownItems);
+            restoreWindow.DropDownItems.OfType<ToolStripMenuItem>().Single(item => item.Text == FixtureTitle).PerformClick();
+            if (!Wait(() => IsWindowVisible(fixture.Handle))) throw new InvalidOperationException("Manually collected window could not be restored");
+            displayed.SelectEntry(fixture);
             using (var options = new MonitoringOptionsDialog(new AppSettings()))
             {
                 options.Show();
@@ -310,13 +316,23 @@ internal static class ManagerChecks
     private static void CapturePanel(Form panel, string path)
     {
         Wait(() => false, 160);
-        Capture(panel, path);
+        var tabs = panel.Controls.OfType<TabControl>().Single();
+        using var image = new Bitmap(panel.ClientSize.Width, panel.ClientSize.Height);
+        tabs.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
+        var pageContent = tabs.SelectedTab.Controls[0];
+        pageContent.DrawToBitmap(image, new Rectangle(tabs.DisplayRectangle.Location, pageContent.Size));
+        SaveRenderedClient(image, path);
     }
 
     private static void CaptureClient(Control content, Size size, string path)
     {
         using var image = new Bitmap(size.Width, size.Height);
         content.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
+        SaveRenderedClient(image, path);
+    }
+
+    private static void SaveRenderedClient(Bitmap image, string path)
+    {
         var sampledColors = new System.Collections.Generic.HashSet<int>();
         for (int y = 8; y < image.Height; y += 13)
             for (int x = 8; x < image.Width; x += 13)

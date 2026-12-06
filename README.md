@@ -2,6 +2,15 @@
 
 tray-manager 是一款 Windows 桌面工具。你可以从系统托盘收起和恢复窗口、集中打开常用程序，并用悬浮条查看 CPU、内存和双 GPU 的显存占用。
 
+[下载 Windows x64 便携版](https://github.com/knownothing20/tray-manager/releases)
+
+### 快速开始
+
+1. 解压并运行 `tray-manager.exe`。在 Windows 任务栏右侧或「^」折叠区找到 tray-manager 图标，右击打开菜单。
+2. 在「管理中心 → 窗口」选中应用，点「收进托盘」立即收起，或点「最小化时收纳」为该应用开启自动收纳。之后从托盘菜单的「恢复窗口」找回。
+3. 在「管理中心 → 托盘图标」可以批量收纳或恢复已接入的图标。普通图标通过「Windows 托盘设置」移进任务栏的「^」折叠区。
+4. 在「监控 → 悬浮条」选横版、竖版、展开或迷你布局，也可以开启贴边自动隐藏。
+
 | 入口 | 功能 |
 | --- | --- |
 | 管理中心 · 窗口 | 把窗口收进托盘，按程序开启最小化自动收纳 |
@@ -23,15 +32,15 @@ tray-manager 是一款 Windows 桌面工具。你可以从系统托盘收起和�
 | ![浅色管理中心的窗口页](docs/images/window-management.png) | ![深色管理中心的窗口页](docs/images/window-management-dark.png) |
 | ![浅色监控设置](docs/images/monitoring-settings.png) | ![深色监控设置](docs/images/monitoring-settings-dark.png) |
 
-![监控悬浮条](docs/images/monitor.png)
+悬浮条展开后显示实时读数。贴边收起后，窄条继续显示 CPU、内存和每块 GPU 的占用进度。以下两张图由当前版本使用演示数据绘制。
+
+![横版悬浮条及双 GPU 显存读数](docs/images/monitor.png)
+
+![贴边窄条的分段进度](docs/images/monitor-edge-sliver.png)
 
 ### 安装与启动
 
 在仓库页面的 Releases 区下载 Windows x64 便携包。解压后运行 `tray-manager.exe`，从 Windows 通知区或其折叠区打开菜单。命令行参数 `--settings`、`--tray` 和 `--windows` 可分别打开设置、管理中心的托盘图标页和窗口页。可从主菜单开启开机自启。更新前先退出应用，再运行新目录中的程序。
-
-### 窗口如何收进托盘
-
-右击 tray-manager 图标，进入「管理中心 → 窗口」。选中目标窗口，点「收进托盘」可立即收起。点「最小化时收纳」后，该程序的窗口下次点最小化会收进 tray-manager。应用保持运行，自动收纳可随时关闭。从右键菜单「恢复窗口」或管理中心的已收纳列表恢复窗口。
 
 ### 配置导入与热键
 

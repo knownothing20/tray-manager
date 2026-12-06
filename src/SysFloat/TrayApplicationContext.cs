@@ -123,24 +123,12 @@ namespace SysFloat
             var renderer = new TrayMenuRenderer();
             renderer.Style(menu);
 
-            var hidden = ManagerItem("隐藏的窗口", "Hidden windows", null);
-            var collected = ManagerItem("收纳的托盘程序", "Collected tray apps", null);
+            var hidden = ManagerItem("恢复窗口", "Restore window", null);
             _manager.PopulateHidden(hidden.DropDownItems);
-            _manager.PopulateTray(collected.DropDownItems);
             hidden.DropDownOpening += (_, _) => _manager.PopulateHidden(hidden.DropDownItems);
-            collected.DropDownOpening += (_, _) =>
-            {
-                _manager.PopulateTray(collected.DropDownItems);
-                foreach (ToolStripItem item in collected.DropDownItems)
-                    if (item is ToolStripMenuItem child && child.HasDropDownItems) renderer.Style(child.DropDown);
-            };
-            menu.Items.Add(Section("窗口", "Windows"));
-            menu.Items.Add(ManagerItem("窗口管理…", "Manage windows…", (_, _) => _manager.ShowWindows()));
+            menu.Items.Add(Section("管理", "Manage"));
+            menu.Items.Add(ManagerItem("管理中心…", "Management center…", (_, _) => _manager.ShowWindows()));
             menu.Items.Add(hidden);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(Section("托盘", "Tray"));
-            menu.Items.Add(ManagerItem("托盘管理…", "Manage tray…", (_, _) => _manager.ShowTray()));
-            menu.Items.Add(collected);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Section("监控", "Monitoring"));
             var resource = ManagerItem("悬浮条", "Floating monitor", null);
@@ -216,14 +204,13 @@ namespace SysFloat
                 UpdateTrayMenuChecks(menu);
                 ShowAutoStartFeedback(actual);
             }));
-            menu.Items.Add(ManagerItem("恢复全部", "Restore all", (_, _) => _manager.RestoreFromMenu()));
             menu.Items.Add(TrayMenuItem("menu.about", (s, e) => MessageBox.Show(
                 "tray-manager\n" + UIStrings.Get("about.body"), UIStrings.Get("about.title"),
                 MessageBoxButtons.OK, MessageBoxIcon.Information)));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(TrayMenuItem("menu.exit", OnExitClick));
 
-            foreach (var entry in new[] { hidden, collected, resource, sizeMenu, appearance }) renderer.Style(entry.DropDown);
+            foreach (var entry in new[] { hidden, resource, sizeMenu, appearance }) renderer.Style(entry.DropDown);
 
             menu.Opening += (s, e) => UpdateTrayMenuChecks(menu);
 

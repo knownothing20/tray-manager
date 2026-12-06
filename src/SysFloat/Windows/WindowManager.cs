@@ -23,8 +23,10 @@ namespace SysFloat.Windows
         private readonly HotkeyWindow hotkeys;
         private IntPtr showHook, minimizeHook;
         private Rule[] rules = Array.Empty<Rule>();
+        private HashSet<string> autoCollect = new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<(Rule Rule, int Pid, long Started)> handled = new();
         private long suppressUntil;
+        public event Action Changed;
 
         public WindowManager(string directory)
         {
@@ -50,6 +52,7 @@ namespace SysFloat.Windows
                 if (!Native.IsWindowVisible(handle) || Native.GetWindow(handle, 4) != IntPtr.Zero || !Native.IsWindowEnabled(handle) ||
                     (Native.GetWindowLong(handle, -20) & 0x80) != 0)
                     return true;
+                if (hidden.Any(entry => entry.Hwnd == handle.ToInt64() && OwnsWindow(entry))) return true;
                 if (Native.DwmGetWindowAttribute(handle, 14, out int cloaked, 4) == 0 && cloaked != 0) return true;
                 uint thread = Native.GetWindowThreadProcessId(handle, out int pid);
                 if (pid <= 0 || pid == self || thread == 0) return true;
@@ -92,7 +95,17 @@ namespace SysFloat.Windows
         public IReadOnlyList<HiddenWindow> GetHidden() => hidden.Where(OwnsWindow).ToArray();
         public bool HotkeysEnabled => hotkeys.Enabled;
         public bool SetHotkeys(bool enabled) => hotkeys.SetEnabled(enabled);
-        public bool RulesEnabled => showHook != IntPtr.Zero && minimizeHook != IntPtr.Zero;
+        public bool RulesEnabled => rules.Length > 0 && showHook != IntPtr.Zero && minimizeHook != IntPtr.Zero;
+
+        public bool SetAutoCollectApps(IEnumerable<string> files)
+        {
+            var previous = autoCollect;
+            autoCollect = new HashSet<string>(files.Where(file => !string.IsNullOrWhiteSpace(file)), StringComparer.OrdinalIgnoreCase);
+            if (UpdateHooks()) return true;
+            autoCollect = previous;
+            UpdateHooks();
+            return false;
+        }
 
         public bool Hide(WindowEntry window)
         {
@@ -127,7 +140,11 @@ namespace SysFloat.Windows
                 return false;
             }
 
-            if (OwnsWindow(entry) && Native.ShowWindowAsync(window.Handle, 0)) return true;
+            if (OwnsWindow(entry) && Native.ShowWindowAsync(window.Handle, 0))
+            {
+                Changed?.Invoke();
+                return true;
+            }
             Forget(entry);
             SaveJournal();
             return false;
@@ -140,6 +157,7 @@ namespace SysFloat.Windows
             {
                 hidden.Remove(entry);
                 SaveJournal();
+                Changed?.Invoke();
                 return true;
             }
             if (!Native.ShowWindowAsync(handle, entry.ShowCommand)) return false;
@@ -153,6 +171,7 @@ namespace SysFloat.Windows
                 if (foreground && OwnsWindow(entry)) Native.SetForegroundWindow(handle);
                 Forget(entry);
                 SaveJournal();
+                Changed?.Invoke();
                 return true;
             }
             return false;
@@ -160,7 +179,7 @@ namespace SysFloat.Windows
 
         public int RestoreAll()
         {
-            suppressUntil = Environment.TickCount64 + 1500;
+            if (hidden.Count > 0) suppressUntil = Environment.TickCount64 + 1500;
             foreach (var entry in hidden.ToArray()) Restore(entry, false);
             return hidden.Count;
         }
@@ -206,23 +225,53 @@ namespace SysFloat.Windows
 
         public bool SetRules(string text, bool enabled)
         {
-            StopRules();
+            handled.Clear();
+            rules = Array.Empty<Rule>();
+            if (enabled)
+            {
+                var ini = IniFile.Parse(text);
+                rules = ini.SectionNames.Where(section => !section.Equals("General", StringComparison.OrdinalIgnoreCase) &&
+                    ini.GetBool(section, "Enabled", true)).Select(s => new Rule(ini, s)).Where(r => r.Exe.Length != 0).ToArray();
+            }
+            if (!UpdateHooks())
+            {
+                rules = Array.Empty<Rule>();
+                UpdateHooks();
+                return false;
+            }
             if (!enabled) return true;
-            var ini = IniFile.Parse(text);
-            rules = ini.SectionNames.Where(section => !section.Equals("General", StringComparison.OrdinalIgnoreCase) &&
-                ini.GetBool(section, "Enabled", true)).Select(s => new Rule(ini, s)).Where(r => r.Exe.Length != 0).ToArray();
-            if (rules.Length == 0) return false;
-            showHook = Native.SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, callback, 0, 0, 2);
-            minimizeHook = Native.SetWinEventHook(0x0016, 0x0016, IntPtr.Zero, callback, 0, 0, 2);
-            if (!RulesEnabled) { StopRules(); return false; }
+            if (!RulesEnabled) return false;
             ApplyRules();
             return true;
         }
 
+        private bool UpdateHooks()
+        {
+            bool legacy = rules.Length > 0;
+            bool minimize = SetHook(ref minimizeHook, 0x0016, legacy || autoCollect.Count > 0);
+            bool show = SetHook(ref showHook, 0x8002, legacy);
+            return minimize && show;
+        }
+
+        private bool SetHook(ref IntPtr hook, uint eventId, bool required)
+        {
+            if (required && hook == IntPtr.Zero)
+                hook = Native.SetWinEventHook(eventId, eventId, IntPtr.Zero, callback, 0, 0, 2);
+            if (!required && hook != IntPtr.Zero)
+            {
+                Native.UnhookWinEvent(hook);
+                hook = IntPtr.Zero;
+            }
+            return !required || hook != IntPtr.Zero;
+        }
+
         private void ApplyRules()
         {
-            if (!RulesEnabled || Environment.TickCount64 < suppressUntil) return;
+            if (minimizeHook == IntPtr.Zero || Environment.TickCount64 < suppressUntil) return;
             var windows = GetWindows();
+            foreach (var window in windows)
+                if (autoCollect.Contains(window.File) && Native.IsIconic(window.Handle)) Hide(window);
+            if (!RulesEnabled) return;
             var active = windows.Select(w => (w.Pid, w.Started))
                 .Concat(GetHidden().SelectMany(h => handled.Where(x => x.Pid == h.Pid).Select(x => (x.Pid, x.Started))))
                 .ToHashSet();
@@ -249,9 +298,8 @@ namespace SysFloat.Windows
         private void StopRules()
         {
             debounce.Stop();
-            if (showHook != IntPtr.Zero) Native.UnhookWinEvent(showHook);
-            if (minimizeHook != IntPtr.Zero) Native.UnhookWinEvent(minimizeHook);
-            showHook = minimizeHook = IntPtr.Zero;
+            SetHook(ref showHook, 0x8002, false);
+            SetHook(ref minimizeHook, 0x0016, false);
             handled.Clear();
         }
 

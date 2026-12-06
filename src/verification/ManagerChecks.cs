@@ -165,8 +165,10 @@ internal static class ManagerChecks
         {
             var menu = icon.ContextMenuStrip;
             var sections = menu.Items.OfType<ToolStripLabel>().Select(item => item.Text).ToArray();
-            if (!sections.SequenceEqual(new[] { "窗口", "托盘", "监控", "应用" }))
+            if (!sections.SequenceEqual(new[] { "管理", "监控", "应用" }))
                 throw new InvalidOperationException("Tray menu group order differs");
+            var center = menu.Items.OfType<ToolStripMenuItem>().Single(item => item.Text == "管理中心…");
+            var restoreWindow = menu.Items.OfType<ToolStripMenuItem>().Single(item => item.Text == "恢复窗口");
             var appearance = menu.Items.OfType<ToolStripMenuItem>().Single(item => Equals(item.Tag, "menu.appearance"));
             var light = appearance.DropDownItems.OfType<ToolStripMenuItem>().Single(item => Equals(item.Tag, "menu.appearanceLight"));
             var dark = appearance.DropDownItems.OfType<ToolStripMenuItem>().Single(item => Equals(item.Tag, "menu.appearanceDark"));
@@ -174,15 +176,18 @@ internal static class ManagerChecks
             var connections = (System.Collections.Generic.List<TrayConnection>)typeof(ManagerPanels)
                 .GetField("connections", Private).GetValue(manager);
             var connection = Finish(TrayConnection.Connect(Beta));
+            var second = Finish(TrayConnection.Connect(Alpha));
             connections.Add(connection);
-            Finish(connection.Send(1));
+            connections.Add(second);
             // The real list renders this fixture snapshot without reading personal tray names.
             var shellSnapshot = new TaskCompletionSource<System.Collections.Generic.List<ShellTrayInventory.Entry>>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
             typeof(ManagerPanels).GetField("inventoryTask", Private).SetValue(manager, shellSnapshot.Task);
             manager.ShowTray();
-            var panel = (Form)typeof(ManagerPanels).GetField("trayPanel", Private).GetValue(manager);
-            var view = panel.Controls[0].Controls.OfType<ManagementGrid>().Single();
+            var panel = (Form)typeof(ManagerPanels).GetField("managementPanel", Private).GetValue(manager);
+            var tabs = panel.Controls.OfType<TabControl>().Single();
+            var trayBody = tabs.TabPages[1].Controls[0];
+            var view = trayBody.Controls.OfType<ManagementGrid>().Single();
             var longLabel = "Demo Alpha · " + string.Concat(Enumerable.Repeat("后台状态与资源监控状态报告 ", 7));
             var longEntry = new ShellTrayInventory.Entry(longLabel, ShellTrayInventory.Area.Overflow);
             shellSnapshot.SetResult(new()
@@ -190,19 +195,28 @@ internal static class ManagerChecks
                 longEntry,
                 new ShellTrayInventory.Entry("Demo Gamma", ShellTrayInventory.Area.Visible)
             });
-            if (!Wait(() => view.EntryCount == 3))
+            if (!Wait(() => view.EntryCount == 4))
                 throw new InvalidOperationException("Tray inventory did not render both Windows groups");
             view.SelectEntry(longEntry);
-            var bar = panel.Controls[0].Controls.OfType<FlowLayoutPanel>().Last();
+            var bar = trayBody.Controls.OfType<FlowLayoutPanel>().Single();
+            bar.Controls.OfType<Button>().Single(button => button.Text == "收纳所有已接入图标").PerformClick();
+            if (!Wait(() => connection.Hidden && second.Hidden))
+                throw new InvalidOperationException("Bulk collection did not collect both adapter icons");
+            var restoreIcons = bar.Controls.OfType<Button>().Single(button => button.Text == "恢复已收纳图标");
+            if (!Wait(() => restoreIcons.Enabled)) throw new InvalidOperationException("Bulk restore was not enabled");
+            restoreIcons.PerformClick();
+            if (!Wait(() => !connection.Hidden && !second.Hidden))
+                throw new InvalidOperationException("Bulk restore did not restore both adapter icons");
             if (bar.Controls[0].Text != "显示到任务栏…")
                 throw new InvalidOperationException("Standard icons must use Windows taskbar settings");
-            var detail = panel.Controls[0].Controls.OfType<TextBox>().Single();
+            var detail = trayBody.Controls.OfType<TextBox>().Single();
             if (detail.Text != longLabel || !detail.ReadOnly || !detail.WordWrap ||
                 view.Selection?.Cells[0].ToolTipText != longLabel)
                 throw new InvalidOperationException("The long tray label was not retained in the full-name field");
-            manager.ShowWindows();
-            var windowPanel = (Form)typeof(ManagerPanels).GetField("windowPanel", Private).GetValue(manager);
-            var windowBody = windowPanel.Controls[0];
+            center.PerformClick();
+            if (!ReferenceEquals(panel, typeof(ManagerPanels).GetField("managementPanel", Private).GetValue(manager)) || tabs.SelectedIndex != 0)
+                throw new InvalidOperationException("Both management entries must share the same window");
+            var windowBody = tabs.TabPages[0].Controls[0];
             var search = windowBody.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<TextBox>().Single();
             search.Text = FixtureTitle;
             var displayed = windowBody.Controls.OfType<ManagementGrid>().Single();
@@ -210,6 +224,25 @@ internal static class ManagerChecks
             if (results.Length != 1 || !Equals(results[0].Cells[0].Value, FixtureTitle))
                 throw new InvalidOperationException("Window search did not isolate the test fixture");
             displayed.SelectEntry(results[0].Tag);
+            var fixture = (WindowManager.WindowEntry)results[0].Tag;
+            var windowActions = windowBody.Controls.OfType<FlowLayoutPanel>().Single();
+            var toggle = windowActions.Controls.OfType<Button>().Single(button => button.Text == "最小化时收纳");
+            toggle.PerformClick();
+            if (toggle.Text != "关闭最小化收纳" || !File.Exists(Path.Combine(temp, "manager.json")))
+                throw new InvalidOperationException("Auto-collection was not enabled and saved from the window page");
+            ShowWindowAsync(fixture.Handle, 6);
+            if (!Wait(() => !IsWindowVisible(fixture.Handle), 5000))
+                throw new InvalidOperationException("Minimize did not collect the configured window");
+            manager.PopulateHidden(restoreWindow.DropDownItems);
+            restoreWindow.DropDownItems.OfType<ToolStripMenuItem>().Single(item => item.Text == FixtureTitle).PerformClick();
+            if (!Wait(() => IsWindowVisible(fixture.Handle))) throw new InvalidOperationException("Tray menu failed to restore the window");
+            displayed.SelectEntry(fixture);
+            toggle.PerformClick();
+            ShowWindowAsync(fixture.Handle, 6);
+            Wait(() => false, 800);
+            if (!IsWindowVisible(fixture.Handle)) throw new InvalidOperationException("Opting out did not restore ordinary minimize");
+            ShowWindowAsync(fixture.Handle, 9);
+            displayed.SelectEntry(fixture);
             using (var options = new MonitoringOptionsDialog(new AppSettings()))
             {
                 options.Show();
@@ -224,7 +257,7 @@ internal static class ManagerChecks
                 {
                     (theme == AppTheme.Light ? light : dark).PerformClick();
                     if (store.Load().Theme != theme || light.Checked == dark.Checked || dark.Checked != (theme == AppTheme.Dark) ||
-                        panel.BackColor != SettingsSurface.Window || windowPanel.BackColor != SettingsSurface.Window ||
+                        panel.BackColor != SettingsSurface.Window ||
                         options.BackColor != SettingsSurface.Window || (!SystemInformation.HighContrast && menu.BackColor != SettingsSurface.Window) ||
                         view.BackgroundColor != SettingsSurface.Panel || detail.ForeColor != SettingsSurface.Text ||
                         search.Text != FixtureTitle || detail.Text != longLabel ||
@@ -236,15 +269,16 @@ internal static class ManagerChecks
                     Wait(() => false, 120);
                     Capture(menu, Path.Combine(output, $"manager-menu{suffix}.png"));
                     menu.Close();
+                    tabs.SelectedIndex = 1;
                     VerifyPanelLayout(panel, view, bar);
                     CapturePanel(panel, Path.Combine(output, $"manager-tray{suffix}.png"));
-                    VerifyPanelLayout(windowPanel, displayed, windowBody.Controls.OfType<FlowLayoutPanel>().Single());
-                    CapturePanel(windowPanel, Path.Combine(output, $"manager-windows{suffix}.png"));
+                    tabs.SelectedIndex = 0;
+                    VerifyPanelLayout(panel, displayed, windowActions);
+                    CapturePanel(panel, Path.Combine(output, $"manager-windows{suffix}.png"));
                     CaptureClient(options, options.ClientSize, Path.Combine(output, $"manager-monitor-settings{suffix}.png"));
                 }
                 options.Close();
             }
-            windowPanel.Close();
             panel.Close();
             widget.ShowWidget(false);
             Wait(() => false, 4200);
@@ -261,7 +295,7 @@ internal static class ManagerChecks
             panel.Size = size;
             Wait(() => false, 120);
             var workArea = Screen.FromControl(panel).WorkingArea;
-            var clippedButton = actions.Controls.Cast<Control>().FirstOrDefault(button => !actions.ClientRectangle.Contains(button.Bounds));
+            var clippedButton = actions.Controls.Cast<Control>().FirstOrDefault(button => button.Visible && !actions.ClientRectangle.Contains(button.Bounds));
             var detail = actions.Parent.Controls.OfType<TextBox>().Single();
             int totalColumnWidth = grid.Columns.Cast<DataGridViewColumn>().Sum(column => column.Width);
             if (!workArea.Contains(panel.Bounds) || grid.Height < grid.ColumnHeadersHeight + grid.Font.Height ||
@@ -276,7 +310,7 @@ internal static class ManagerChecks
     private static void CapturePanel(Form panel, string path)
     {
         Wait(() => false, 160);
-        CaptureClient(panel.Controls[0], panel.ClientSize, path);
+        Capture(panel, path);
     }
 
     private static void CaptureClient(Control content, Size size, string path)

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -13,6 +14,12 @@ using SysFloat.Windows;
 
 internal static class GpuUsageChecks
 {
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr window, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
     public static void Run(Action<bool, string> check)
     {
         check(GpuUsageSnapshot.AdapterId("pid_9_luid_0x00000001_0x00ab0123_phys_0") == "0000000100AB0123",
@@ -75,7 +82,7 @@ internal static class GpuUsageChecks
             using var dialog = GpuUsageDialog.Create(() => { Interlocked.Increment(ref calls); return fixture; });
             dialog.Opacity = 0;
             dialog.ShowInTaskbar = false;
-            dialog.Show();
+            GpuUsageDialog.ShowOrActivate(dialog);
             var grid = (ManagementGrid)dialog.Controls.Find("gpuApps", true)[0];
             var refresh = (Button)dialog.Controls.Find("refreshSnapshot", true)[0];
             var combo = (ComboBox)dialog.Controls.Find("appPreference", true)[0];
@@ -84,6 +91,19 @@ internal static class GpuUsageChecks
             Application.DoEvents();
             check(calls == 1 && grid.Rows.Count == 7 && grid.Selection != null && combo.Items.Count == 3,
                 $"{lang} on-demand list loads with one selected application");
+            var handle = dialog.Handle;
+            ShowWindow(handle, 0); // SW_HIDE, outside WinForms
+            check(!IsWindowVisible(handle), $"{lang} fixture hides the native GPU window");
+            GpuUsageDialog.ShowOrActivate(dialog);
+            check(IsWindowVisible(handle) && dialog.Visible, $"{lang} menu reveals a hidden native GPU window");
+            dialog.Hide();
+            GpuUsageDialog.ShowOrActivate(dialog);
+            check(IsWindowVisible(handle) && dialog.Visible, $"{lang} menu reopens a hidden form");
+            dialog.WindowState = FormWindowState.Minimized;
+            GpuUsageDialog.ShowOrActivate(dialog);
+            Application.DoEvents();
+            check(dialog.WindowState == FormWindowState.Normal && IsWindowVisible(handle) && calls == 1,
+                $"{lang} restoring the same GPU window does not sample again");
             var policy = (ComboBox)dialog.Controls.Find("remotePolicy", true)[0];
             var change = (Button)dialog.Controls.Find("changePolicy", true)[0];
             check(!change.Enabled, $"{lang} no policy change when nothing is selected");

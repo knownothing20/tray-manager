@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using SysFloat.Configuration;
@@ -36,6 +37,24 @@ namespace SysFloat.UI
 
         internal static ManagementDialog Create(Func<GpuUsageSnapshot> capture = null) =>
             new GpuUsageDialog(capture ?? GpuUsageSnapshot.Capture).form;
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr window);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr window, int command);
+
+        internal static void ShowOrActivate(ManagementDialog dialog)
+        {
+            if (!dialog.Visible) dialog.Show();
+            if (dialog.WindowState == FormWindowState.Minimized)
+                dialog.WindowState = FormWindowState.Normal;
+            // A hidden launch can leave the native window hidden even after WinForms raises Shown.
+            const int SW_SHOW = 5;
+            if (!IsWindowVisible(dialog.Handle)) ShowWindow(dialog.Handle, SW_SHOW);
+            dialog.Activate();
+        }
+
         private readonly Func<GpuUsageSnapshot> capture;
 
         private GpuUsageDialog(Func<GpuUsageSnapshot> capture)

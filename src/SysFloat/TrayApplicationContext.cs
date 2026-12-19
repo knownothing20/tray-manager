@@ -316,11 +316,8 @@ namespace SysFloat
             {
                 _gpuDialog = GpuUsageDialog.Create();
                 _gpuDialog.FormClosed += (_, _) => _gpuDialog = null;
-                _gpuDialog.Show();
-                return;
             }
-            if (_gpuDialog.WindowState == FormWindowState.Minimized) _gpuDialog.WindowState = FormWindowState.Normal;
-            _gpuDialog.Activate();
+            GpuUsageDialog.ShowOrActivate(_gpuDialog);
         }
 
         internal void ShowSettings() => _manager.ShowSettings();

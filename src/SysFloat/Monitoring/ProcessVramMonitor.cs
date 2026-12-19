@@ -34,6 +34,9 @@ namespace SysFloat.Monitoring
         private bool _active;
         private int _generation;
 
+        // Only the on-demand GPU view needs per-adapter details.
+        internal Action<int, string, ulong> ObserveAdapter { get; set; }
+
         public ProcessVramSample ReadUsageByProcess(int generation)
         {
             lock (_sync)
@@ -219,7 +222,7 @@ namespace SysFloat.Monitoring
             }
         }
 
-        private static ProcessVramSample ParseCounterItems(IntPtr buffer, uint itemCount, uint bufferBytes)
+        private ProcessVramSample ParseCounterItems(IntPtr buffer, uint itemCount, uint bufferBytes)
         {
             if (itemCount == 0)
                 return AvailableEmpty();
@@ -257,6 +260,7 @@ namespace SysFloat.Monitoring
                     continue;
 
                 ulong bytes = (ulong)signedBytes;
+                ObserveAdapter?.Invoke(processId, instanceName, bytes);
                 usageByProcessId.TryGetValue(processId, out ulong previousBytes);
                 usageByProcessId[processId] = ulong.MaxValue - previousBytes < bytes
                     ? ulong.MaxValue

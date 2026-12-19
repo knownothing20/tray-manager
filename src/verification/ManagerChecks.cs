@@ -167,6 +167,8 @@ internal static class ManagerChecks
             var sections = menu.Items.OfType<ToolStripLabel>().Select(item => item.Text).ToArray();
             if (!sections.SequenceEqual(new[] { "管理", "监控", "应用" }))
                 throw new InvalidOperationException("Tray menu group order differs");
+            var gpuUsage = menu.Items.OfType<ToolStripMenuItem>().Single(item => item.Text == "显卡占用");
+            if (!gpuUsage.Enabled) throw new InvalidOperationException("GPU usage entry disabled");
             var center = menu.Items.OfType<ToolStripMenuItem>().Single(item => item.Text == "管理中心…");
             var restoreWindow = menu.Items.OfType<ToolStripMenuItem>().Single(item => item.Text == "恢复窗口");
             var appearance = menu.Items.OfType<ToolStripMenuItem>().Single(item => Equals(item.Tag, "menu.appearance"));

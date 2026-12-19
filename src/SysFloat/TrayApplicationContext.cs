@@ -30,6 +30,7 @@ namespace SysFloat
         private long _lastPopupAt = -1;
         private bool _closing;
         private bool _memoryCleanupBusy;
+        private ManagementDialog _gpuDialog;
         private readonly ManagerPanels _manager;
         private System.Windows.Forms.Timer _showTimer;
 
@@ -185,6 +186,7 @@ namespace SysFloat
             resource.DropDownItems.Add(TrayMenuItem("menu.opacity75", (s, e) => { _widgetForm.SetOpacity(WidgetOpacity.Percent75); UpdateTrayMenuChecks(menu); }));
             resource.DropDownItems.Add(TrayMenuItem("menu.opacity50", (s, e) => { _widgetForm.SetOpacity(WidgetOpacity.Percent50); UpdateTrayMenuChecks(menu); }));
 
+            menu.Items.Add(ManagerItem("显卡占用", "GPU usage", (_, _) => ShowGpuUsage()));
             menu.Items.Add(TrayMenuItem("menu.monitorSettings", (s, e) => ShowMonitoringOptions()));
             menu.Items.Add(TrayMenuItem("menu.cleanMemory", (s, e) => CleanMemory()));
 
@@ -306,6 +308,19 @@ namespace SysFloat
             var item = new ToolStripMenuItem(UIStrings.Language == UILanguage.English ? en : zh) { Tag = title };
             if (action != null) item.Click += action;
             return item;
+        }
+
+        private void ShowGpuUsage()
+        {
+            if (_gpuDialog == null || _gpuDialog.IsDisposed)
+            {
+                _gpuDialog = GpuUsageDialog.Create();
+                _gpuDialog.FormClosed += (_, _) => _gpuDialog = null;
+                _gpuDialog.Show();
+                return;
+            }
+            if (_gpuDialog.WindowState == FormWindowState.Minimized) _gpuDialog.WindowState = FormWindowState.Normal;
+            _gpuDialog.Activate();
         }
 
         internal void ShowSettings() => _manager.ShowSettings();
@@ -481,6 +496,7 @@ namespace SysFloat
                 _monitorService.Stop();
                 _monitorService.Dispose();
             }
+            _gpuDialog?.Dispose();
             _showTimer?.Dispose();
             _manager.Dispose();
             _widgetForm?.Dispose();

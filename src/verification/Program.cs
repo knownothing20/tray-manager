@@ -29,6 +29,13 @@ internal static class Program
             if (args.Length == 2 && args[0] == "--tray-fixture") return ManagerChecks.Fixture(args[1]);
             if (args.Length == 4 && args[0] == "--window-owner") return ManagerChecks.WindowOwner(args[1], int.Parse(args[2]), args[3]);
             Directory.CreateDirectory(Output);
+            if (Array.IndexOf(args, "--gpu-only") >= 0)
+            {
+                GpuUsageChecks.Run(Check);
+                GpuUsageChecks.Desktop(Check, Output);
+                Console.WriteLine($"PASS {_passed} GPU checks.");
+                return 0;
+            }
             if (Array.IndexOf(args, "--performance") >= 0)
             {
                 ManagerChecks.Performance(Output);
@@ -44,6 +51,7 @@ internal static class Program
             VerifyClock();
             VerifyAlert();
             VerifyGpuUnits();
+            GpuUsageChecks.Run(Check);
             MemoryCleanupChecks.Run(Check, Output, !cloudChecks);
             ManagerChecks.Run(Check, Output, !cloudChecks);
             if (cloudChecks)

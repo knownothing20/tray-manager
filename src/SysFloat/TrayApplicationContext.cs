@@ -31,6 +31,7 @@ namespace SysFloat
         private bool _closing;
         private bool _memoryCleanupBusy;
         private ManagementDialog _gpuDialog;
+        private volatile System.Collections.Generic.IReadOnlyList<GpuMemoryInfo> _latestGpus;
         private readonly ManagerPanels _manager;
         private System.Windows.Forms.Timer _showTimer;
 
@@ -314,7 +315,8 @@ namespace SysFloat
         {
             if (_gpuDialog == null || _gpuDialog.IsDisposed)
             {
-                _gpuDialog = GpuUsageDialog.Create(findWindow: _manager.SingleWindow);
+                _gpuDialog = GpuUsageDialog.Create(findWindow: _manager.SingleWindow,
+                    desktop: () => DesktopGpuSnapshot.Read(_latestGpus));
                 _gpuDialog.FormClosed += (_, _) => _gpuDialog = null;
             }
             GpuUsageDialog.ShowOrActivate(_gpuDialog);
@@ -432,6 +434,7 @@ namespace SysFloat
 
         private void OnDataUpdated(MetricSnapshot snapshot)
         {
+            _latestGpus = snapshot.Gpus;
             var form = _widgetForm;
             if (_closing || form == null || form.IsDisposed || !form.IsHandleCreated) return;
             if (form.InvokeRequired)

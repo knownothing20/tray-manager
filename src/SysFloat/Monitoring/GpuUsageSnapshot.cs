@@ -139,7 +139,7 @@ namespace SysFloat.Monitoring
         private static T Method<T>(IntPtr unknown, int index) where T : Delegate =>
             Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(unknown), index * IntPtr.Size));
 
-        private void ReadAdapters()
+        internal void ReadAdapters()
         {
             var factoryId = new Guid("c1b6694f-ff09-44a9-b03c-77900a0a1d17");
             var adapterId = new Guid("29038f61-3839-4626-91fd-086879011a05");

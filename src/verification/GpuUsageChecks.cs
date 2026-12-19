@@ -22,6 +22,7 @@ internal static class GpuUsageChecks
 
     public static void Run(Action<bool, string> check)
     {
+        GpuDeviceChecks.Run(check);
         check(GpuUsageSnapshot.AdapterId("pid_9_luid_0x00000001_0x00ab0123_phys_0") == "0000000100AB0123",
             "GPU counter uses both halves of adapter LUID");
         check(GpuUsageSnapshot.AdapterId("pid_9_luid_bad") == null, "unknown GPU instances are not guessed");
@@ -73,6 +74,7 @@ internal static class GpuUsageChecks
 
     internal static void Desktop(Action<bool, string> check, string output)
     {
+        GpuDeviceChecks.Desktop(check, output);
         var live = GpuUsageSnapshot.Capture();
         Console.WriteLine($"DXGI {live.LowPower} / {live.HighPerformance}, PDH {live.CountersAvailable}, apps {live.Apps.Count}, encoder {live.Encoder?.Name}");
         check(live.CountersAvailable && live.Adapters.Count >= 2 && live.LowPower != null && live.HighPerformance != null,

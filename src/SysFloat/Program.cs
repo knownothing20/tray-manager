@@ -13,6 +13,14 @@ namespace SysFloat
         [STAThread]
         static void Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == UI.GpuDeviceDialog.Helper)
+            {
+                Application.SetHighDpiMode(HighDpiMode.SystemAware);
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Environment.ExitCode = UI.GpuDeviceDialog.RunHelper(args);
+                return;
+            }
             using var instance = new Mutex(true, @"Local\tray-manager.v1", out bool owns);
             if (!owns) return;
             Application.SetHighDpiMode(HighDpiMode.SystemAware);

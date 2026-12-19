@@ -30,6 +30,7 @@ namespace SysFloat.UI
         private readonly Label result = Caption("");
         private readonly Button change = ActionButton(L("更改策略…", "Change policy…"));
         private readonly Button refresh = ActionButton(L("刷新", "Refresh"));
+        private readonly Button devices = ActionButton(L("显卡设备与远程…", "Devices and RDP…"));
         private readonly Button browse = ActionButton(L("选择 EXE…", "Browse EXE…"));
         private readonly HashSet<string> picked = new(StringComparer.OrdinalIgnoreCase);
         private GpuUsageSnapshot snapshot;
@@ -39,8 +40,8 @@ namespace SysFloat.UI
         private GpuApp Selected => grid.Selection?.Tag as GpuApp;
 
         internal static ManagementDialog Create(Func<GpuUsageSnapshot> capture = null,
-            Func<string, WindowManager.WindowEntry> findWindow = null) =>
-            new GpuUsageDialog(capture ?? GpuUsageSnapshot.Capture, findWindow).form;
+            Func<string, WindowManager.WindowEntry> findWindow = null, Func<DesktopGpuSnapshot> desktop = null) =>
+            new GpuUsageDialog(capture ?? GpuUsageSnapshot.Capture, findWindow, desktop).form;
 
         [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr window);
@@ -62,7 +63,8 @@ namespace SysFloat.UI
         private readonly Func<GpuUsageSnapshot> capture;
         private readonly Func<string, WindowManager.WindowEntry> findWindow;
 
-        private GpuUsageDialog(Func<GpuUsageSnapshot> capture, Func<string, WindowManager.WindowEntry> findWindow)
+        private GpuUsageDialog(Func<GpuUsageSnapshot> capture, Func<string, WindowManager.WindowEntry> findWindow,
+            Func<DesktopGpuSnapshot> desktop)
         {
             this.capture = capture;
             this.findWindow = findWindow;
@@ -95,7 +97,8 @@ namespace SysFloat.UI
             path.AccessibleName = L("应用路径", "Application path");
             gpu.AccessibleName = L("应用显卡首选项", "Application GPU preference");
             remote.AccessibleName = L("远程桌面编码策略", "Remote Desktop encoding policy");
-            Row(Line(summary, browse, refresh));
+            devices.Name = "displayDevices";
+            Row(Line(summary, devices, browse, refresh));
             Row(grid, true);
             Row(path);
             Row(Line(gpu, save, restart));
@@ -115,6 +118,12 @@ namespace SysFloat.UI
             gpu.SelectedIndexChanged += (_, _) => { UpdateActions(); UpdateResult(); };
             remote.SelectedIndexChanged += (_, _) => UpdateActions();
             refresh.Click += async (_, _) => await Reload();
+            devices.Click += async (_, _) =>
+            {
+                using var panel = GpuDeviceDialog.Create(desktop);
+                panel.ShowDialog(form);
+                if (!form.IsDisposed && panel.Tag is true) await Reload();
+            };
             browse.Click += (_, _) => Browse();
             save.Click += (_, _) => SavePreference();
             restart.Click += async (_, _) => await RestartApp();
@@ -130,7 +139,7 @@ namespace SysFloat.UI
             form.ResumeLayout();
         }
 
-        private static TableLayoutPanel Line(Control field, params Button[] buttons)
+        internal static TableLayoutPanel Line(Control field, params Button[] buttons)
         {
             var line = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty,
                 ColumnCount = 1 + buttons.Length, RowCount = 1 };
@@ -145,7 +154,7 @@ namespace SysFloat.UI
             return line;
         }
 
-        private static Label Caption(string text, bool accent = false)
+        internal static Label Caption(string text, bool accent = false)
         {
             var label = new Label { Text = text, AutoSize = true, Dock = DockStyle.Fill, UseMnemonic = false,
                 Margin = new Padding(3, 3, 3, 4), TextAlign = ContentAlignment.MiddleLeft };
@@ -175,7 +184,7 @@ namespace SysFloat.UI
             return list;
         }
 
-        private static Button ActionButton(string caption, bool primary = false)
+        internal static Button ActionButton(string caption, bool primary = false)
         {
             var button = new Button { Text = caption, AutoSize = true, Padding = new Padding(9, 3, 9, 3), Enabled = false };
             SettingsSurface.StyleButton(button, primary);
@@ -222,6 +231,7 @@ namespace SysFloat.UI
             restart.Enabled = gpu.Enabled && gpu.SelectedIndex >= 0 && CanReopen(Selected.Path);
             browse.Enabled = !loading && !applying && snapshot != null;
             refresh.Enabled = !loading && !applying;
+            devices.Enabled = !applying;
             remote.Enabled = !loading && !applying && currentPolicy != RdpMode.Unknown;
             change.Enabled = remote.Enabled && remote.SelectedIndex >= 0 && remote.SelectedIndex != (int)currentPolicy;
             save.Enabled = !loading && !applying && Selected != null && gpu.SelectedIndex >= 0 && gpu.SelectedIndex != (int)currentPreference;

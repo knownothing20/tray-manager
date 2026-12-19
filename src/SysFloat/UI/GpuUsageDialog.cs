@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -24,7 +25,9 @@ namespace SysFloat.UI
         private readonly TextBox path = SettingsSurface.StyleInput(new TextBox { ReadOnly = true, Dock = DockStyle.Fill });
         private readonly ComboBox gpu = Choices();
         private readonly ComboBox remote = Choices();
-        private readonly Button save = ActionButton(L("保存首选项", "Save preference"), true);
+        private readonly Button save = ActionButton(L("仅保存", "Save only"));
+        private readonly Button restart = ActionButton(L("切换并重开…", "Apply and reopen…"), true);
+        private readonly Label result = Caption("");
         private readonly Button change = ActionButton(L("更改策略…", "Change policy…"));
         private readonly Button refresh = ActionButton(L("刷新", "Refresh"));
         private readonly Button browse = ActionButton(L("选择 EXE…", "Browse EXE…"));
@@ -35,8 +38,9 @@ namespace SysFloat.UI
         private AppGpu currentPreference = AppGpu.Unknown;
         private GpuApp Selected => grid.Selection?.Tag as GpuApp;
 
-        internal static ManagementDialog Create(Func<GpuUsageSnapshot> capture = null) =>
-            new GpuUsageDialog(capture ?? GpuUsageSnapshot.Capture).form;
+        internal static ManagementDialog Create(Func<GpuUsageSnapshot> capture = null,
+            Func<string, WindowManager.WindowEntry> findWindow = null) =>
+            new GpuUsageDialog(capture ?? GpuUsageSnapshot.Capture, findWindow).form;
 
         [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr window);
@@ -56,10 +60,12 @@ namespace SysFloat.UI
         }
 
         private readonly Func<GpuUsageSnapshot> capture;
+        private readonly Func<string, WindowManager.WindowEntry> findWindow;
 
-        private GpuUsageDialog(Func<GpuUsageSnapshot> capture)
+        private GpuUsageDialog(Func<GpuUsageSnapshot> capture, Func<string, WindowManager.WindowEntry> findWindow)
         {
             this.capture = capture;
+            this.findWindow = findWindow;
             form.SuspendLayout();
             var layout = new TableLayoutPanel
             {
@@ -70,6 +76,8 @@ namespace SysFloat.UI
             grid.Name = "gpuApps";
             remote.Name = "remotePolicy";
             gpu.Name = "appPreference";
+            restart.Name = "restartApp";
+            result.Name = "gpuResult";
             change.Name = "changePolicy";
             refresh.Name = "refreshSnapshot";
             void Row(Control child, bool stretch = false)
@@ -90,9 +98,8 @@ namespace SysFloat.UI
             Row(Line(summary, browse, refresh));
             Row(grid, true);
             Row(path);
-            Row(Line(gpu, save));
-            Row(Caption(L("仅对当前用户生效。保存后请重新打开目标应用，显存读数不会立即改变。",
-                "For this user only. Reopen the app to use its new preference. GPU memory may not change immediately.")));
+            Row(Line(gpu, save, restart));
+            Row(result);
             var separator = new Panel { Height = 1, Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 7) };
             SettingsSurface.Bind(separator, () => separator.BackColor = SettingsSurface.Border);
             Row(separator);
@@ -105,11 +112,12 @@ namespace SysFloat.UI
                 "Machine policy requires admin rights. Windows selects the hardware encoder. Reconnect after saving. A restart may be needed.")));
             form.Controls.Add(layout);
             grid.SelectionChanged += (_, _) => SelectApp();
-            gpu.SelectedIndexChanged += (_, _) => UpdateActions();
+            gpu.SelectedIndexChanged += (_, _) => { UpdateActions(); UpdateResult(); };
             remote.SelectedIndexChanged += (_, _) => UpdateActions();
             refresh.Click += async (_, _) => await Reload();
             browse.Click += (_, _) => Browse();
             save.Click += (_, _) => SavePreference();
+            restart.Click += async (_, _) => await RestartApp();
             change.Click += async (_, _) => await ChangePolicy();
             form.Shown += async (_, _) => await Reload();
             form.KeyPreview = true;
@@ -209,6 +217,9 @@ namespace SysFloat.UI
 
         private void UpdateActions()
         {
+            grid.Enabled = !applying;
+            gpu.Enabled = !applying && !loading && Selected != null;
+            restart.Enabled = gpu.Enabled && gpu.SelectedIndex >= 0 && CanReopen(Selected.Path);
             browse.Enabled = !loading && !applying && snapshot != null;
             refresh.Enabled = !loading && !applying;
             remote.Enabled = !loading && !applying && currentPolicy != RdpMode.Unknown;
@@ -216,7 +227,7 @@ namespace SysFloat.UI
             save.Enabled = !loading && !applying && Selected != null && gpu.SelectedIndex >= 0 && gpu.SelectedIndex != (int)currentPreference;
         }
 
-        private async Task Reload()
+        private async Task Reload(string focus = null)
         {
             if (loading || applying) return;
             loading = true;
@@ -233,11 +244,17 @@ namespace SysFloat.UI
                     AppText(AppGpu.HighPerformance) + (data.HighPerformance == null ? "" : "  ·  " + data.HighPerformance) });
                 encoder.Text = EncoderText(data.Encoder);
                 ReadPolicy();
-                ShowRows(Selected?.Path);
+                ShowRows(focus ?? Selected?.Path);
             }
             catch (Exception)
             {
-                if (!form.IsDisposed) summary.Text = L("读取失败，请刷新重试。", "Could not read GPU usage. Try refreshing.");
+                if (!form.IsDisposed)
+                {
+                    snapshot = null;
+                    grid.ClearEntries();
+                    SelectApp();
+                    summary.Text = L("读取失败，请刷新重试。", "Could not read GPU usage. Try refreshing.");
+                }
             }
             finally
             {
@@ -279,13 +296,109 @@ namespace SysFloat.UI
         {
             var app = Selected;
             path.Text = app?.Path ?? "";
-            gpu.Enabled = app != null;
             AppGpu mode;
             try { mode = app == null ? AppGpu.Unknown : GpuPreferences.Current(app); }
             catch (Exception) { mode = AppGpu.Unknown; }
             currentPreference = mode;
             gpu.SelectedIndex = mode == AppGpu.Unknown ? -1 : (int)mode;
             UpdateActions();
+            UpdateResult();
+        }
+
+        private void UpdateResult()
+        {
+            if (applying) return;
+            if (Selected == null || gpu.SelectedIndex < 0)
+                result.Text = L("请选择应用和目标显卡。", "Select an app and a GPU.");
+            else if (gpu.SelectedIndex != (int)currentPreference)
+                result.Text = L("尚未保存。仅保存不会切换运行中的进程。请先保存工作再重开。",
+                    "Not saved. Running apps keep their GPU until restarted. Save your work first.");
+            else if (currentPreference == AppGpu.Default)
+                result.Text = L("当前由系统或应用选卡。选择显卡后可重开并核对显存。",
+                    "Windows or the app chooses the GPU. Pick a preference to reopen and check memory.");
+            else result.Text = snapshot.Compare(Selected, currentPreference) switch
+            {
+                GpuUsageSnapshot.Placement.Matches => L("显存占用符合首选项。", "GPU memory matches the preference."),
+                GpuUsageSnapshot.Placement.Multiple => L("多张卡均有显存占用，包含首选显卡。", "Memory on multiple GPUs, including the preferred GPU."),
+                GpuUsageSnapshot.Placement.Other => L("显存仍在其他卡上。请完全退出并重开，部分应用会自行选卡。",
+                    "Memory on another GPU. Fully exit and reopen. Some apps override the preference."),
+                _ => L("没有可核实的显存读数。请在应用运行后刷新。", "No verified GPU memory reading. Refresh once the app is running.")
+            };
+        }
+
+        internal static bool CanReopen(string file) => GpuPreferences.IsExecutable(file) &&
+            !file.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + @"\", StringComparison.OrdinalIgnoreCase) &&
+            !file.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(file, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+
+        private async Task RestartApp()
+        {
+            var app = Selected;
+            if (!restart.Enabled || app == null || applying || loading) return;
+            var mode = (AppGpu)gpu.SelectedIndex;
+            bool saved = false;
+            try
+            {
+                using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+                if (new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+                {
+                    Notice(L("请以普通用户运行托盘程序，或仅保存后手动重开。", "Run the tray as a standard user, or save and reopen manually."));
+                    return;
+                }
+                var entry = findWindow?.Invoke(app.Path);
+                if (entry == null)
+                {
+                    Notice(L("请仅保留目标应用的一个可见窗口。后台程序请仅保存后手动重开。",
+                        "Keep one visible window of the app open. For background apps, save and restart manually."));
+                    return;
+                }
+                string prompt = L("请先保存工作。将保存首选项，正常关闭下列应用，再不带参数启动并检查显存。不会强制结束进程。",
+                    "Save your work. This saves the preference, requests a normal close, then launches without arguments and checks GPU memory. No forced exit.");
+                if (MessageBox.Show(form, prompt + "\n\n" + entry.File + "\n→ " + gpu.Text,
+                    form.Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+                var current = findWindow(app.Path);
+                using var process = Process.GetProcessById(entry.Pid);
+                if (current == null || current.Handle != entry.Handle || current.Pid != entry.Pid || current.Started != entry.Started ||
+                    process.StartTime.ToUniversalTime().Ticks != entry.Started || process.MainWindowHandle != entry.Handle ||
+                    !File.Exists(entry.File) || GpuPreferences.Current(app) != currentPreference)
+                {
+                    Notice(L("应用窗口或设置已变化，请刷新重试。", "The window or preference changed. Refresh and try again."));
+                    return;
+                }
+                applying = true;
+                UpdateActions();
+                GpuPreferences.Save(app, mode);
+                saved = true;
+                result.Text = L("等待正常退出，请处理应用的保存提示…", "Waiting for exit. Check for save prompts…");
+                if (!process.CloseMainWindow() || !await Task.Run(() => process.WaitForExit(15000)))
+                {
+                    Notice(L("首选项已保存。原进程未退出，未重复启动。请从应用菜单退出再打开。",
+                        "Preference saved. The original process is still running. Quit from the app menu and reopen."));
+                    return;
+                }
+                result.Text = L("正在重开应用并检查显存…", "Reopening and checking GPU memory…");
+                if (form.IsDisposed || findWindow(app.Path) == null)
+                {
+                    using var launched = Process.Start(new ProcessStartInfo(entry.File)
+                    {
+                        UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(entry.File)
+                    });
+                }
+                await Task.Delay(4000);
+                picked.Add(app.Path);
+            }
+            catch (Exception)
+            {
+                if (!form.IsDisposed) Notice(saved ?
+                    L("首选项已保存，无法确认重开。请检查应用后刷新。", "Saved. Reopen could not be confirmed. Check the app and refresh.") :
+                    L("无法核对应用或保存设置，未请求退出。", "Could not verify the app or save the setting. No close requested."));
+            }
+            finally
+            {
+                applying = false;
+                if (!form.IsDisposed && saved) await Reload(app.Path);
+                if (!form.IsDisposed) { UpdateActions(); UpdateResult(); }
+            }
         }
 
         private void Browse()
@@ -309,7 +422,7 @@ namespace SysFloat.UI
             {
                 GpuPreferences.Save(app, (AppGpu)gpu.SelectedIndex);
                 ShowRows(app.Path);
-                summary.Text = L("已保存，重新打开目标应用后生效。", "Saved. Reopen the target app to apply.");
+                summary.Text = L("已保存，尚未重开应用。", "Saved. App not restarted.");
             }
             catch (Exception) { Notice(L("保存失败，请刷新后核对应用设置。", "Save failed. Refresh to check the app preference.")); }
         }

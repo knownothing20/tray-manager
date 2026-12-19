@@ -314,7 +314,7 @@ namespace SysFloat
         {
             if (_gpuDialog == null || _gpuDialog.IsDisposed)
             {
-                _gpuDialog = GpuUsageDialog.Create();
+                _gpuDialog = GpuUsageDialog.Create(findWindow: _manager.SingleWindow);
                 _gpuDialog.FormClosed += (_, _) => _gpuDialog = null;
             }
             GpuUsageDialog.ShowOrActivate(_gpuDialog);

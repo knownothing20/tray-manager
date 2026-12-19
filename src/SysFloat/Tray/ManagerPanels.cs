@@ -17,6 +17,13 @@ namespace SysFloat.Tray
     internal sealed class ManagerPanels : IDisposable
     {
         private readonly WindowManager windows;
+
+        internal WindowManager.WindowEntry SingleWindow(string path)
+        {
+            var matches = windows.GetWindows().Where(w => string.Equals(w.File, path, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (matches.Length != 1 || windows.GetHidden().Any(w => w.Pid == matches[0].Pid)) return null;
+            return matches[0];
+        }
         private readonly string rulesPath, shortcutPath, optionsPath, monitorPath;
         private readonly Action<AppSettings> applyMonitor;
         private readonly List<TrayConnection> connections = new();

@@ -29,6 +29,26 @@ namespace SysFloat.Monitoring
         public readonly Dictionary<string, GpuApp> Apps = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, string> Adapters = new(StringComparer.OrdinalIgnoreCase);
         public string LowPower, HighPerformance;
+        internal string LowPowerId, HighPerformanceId;
+
+        internal enum Placement { Unknown, Matches, Other, Multiple }
+
+        internal Placement Compare(GpuApp app, AppGpu preference)
+        {
+            string target = preference == AppGpu.PowerSaving ? LowPowerId :
+                preference == AppGpu.HighPerformance ? HighPerformanceId : null;
+            if (!CountersAvailable || app == null || target == null) return Placement.Unknown;
+            bool found = false, other = false;
+            foreach (var pair in app.Bytes)
+            {
+                if (pair.Value == 0) continue;
+                if (!Adapters.ContainsKey(pair.Key)) return Placement.Unknown;
+                if (StringComparer.OrdinalIgnoreCase.Equals(pair.Key, target)) found = true;
+                else other = true;
+            }
+            if (found) return other ? Placement.Multiple : Placement.Matches;
+            return other ? Placement.Other : Placement.Unknown;
+        }
         public readonly DateTime CapturedAt = DateTime.Now;
         public bool CountersAvailable;
         public EncoderRecord Encoder;
@@ -136,9 +156,10 @@ namespace SysFloat.Monitoring
                         try
                         {
                             if (Method<Describe>(adapter, 8)(adapter, out var d) < 0) continue;
-                            Adapters[d.Luid.ToString("X16")] = d.Name;
-                            if (preference == 1) LowPower = d.Name;
-                            if (preference == 2) HighPerformance = d.Name;
+                            var id = d.Luid.ToString("X16");
+                            Adapters[id] = d.Name;
+                            if (preference == 1) { LowPower = d.Name; LowPowerId = id; }
+                            if (preference == 2) { HighPerformance = d.Name; HighPerformanceId = id; }
                         }
                         finally { Marshal.Release(adapter); }
                     }

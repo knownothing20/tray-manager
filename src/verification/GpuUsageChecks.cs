@@ -32,6 +32,19 @@ internal static class GpuUsageChecks
         check(GpuPreferences.Merge("GpuPreference=1;", AppGpu.Default) == null &&
             GpuPreferences.Merge("Other=1;GpuPreference=2;", AppGpu.Default) == "Other=1;", "restore app defaults");
         var app = new GpuApp(@"C:\GpuTest\sample.exe") { PackageAppId = "Sample_000000!App" };
+        var sample = new GpuUsageSnapshot { CountersAvailable = true, LowPowerId = "A", HighPerformanceId = "B" };
+        sample.Adapters["A"] = sample.Adapters["B"] = "Same adapter name";
+        check(sample.Compare(app, AppGpu.PowerSaving) == GpuUsageSnapshot.Placement.Unknown, "no usage is not a verified switch");
+        app.Bytes["B"] = 100;
+        check(sample.Compare(app, AppGpu.PowerSaving) == GpuUsageSnapshot.Placement.Other &&
+            sample.Compare(app, AppGpu.HighPerformance) == GpuUsageSnapshot.Placement.Matches, "compare actual adapter IDs, not display names");
+        app.Bytes["A"] = 50;
+        check(sample.Compare(app, AppGpu.PowerSaving) == GpuUsageSnapshot.Placement.Multiple, "report memory on both adapters");
+        sample.CountersAvailable = false;
+        check(sample.Compare(app, AppGpu.PowerSaving) == GpuUsageSnapshot.Placement.Unknown, "missing counters cannot imply a match");
+        check(!GpuUsageDialog.CanReopen(Application.ExecutablePath) &&
+            !GpuUsageDialog.CanReopen(Path.Combine(Environment.SystemDirectory, "example.exe")) &&
+            !GpuUsageDialog.CanReopen(@"C:\Program Files\WindowsApps\Package\App.exe"), "exclude system, packaged and tray executables");
         string sandbox = @"Software\TrayManager.Verification\" + Guid.NewGuid().ToString("N");
         try
         {
@@ -69,7 +82,8 @@ internal static class GpuUsageChecks
             UIStrings.SetLanguage(lang);
             SettingsSurface.Theme = lang == UILanguage.Chinese ? AppTheme.Light : AppTheme.Dark;
             var fixture = new GpuUsageSnapshot { CountersAvailable = true, LowPower = "Integrated Graphics",
-                HighPerformance = "Discrete Graphics", Encoder = new EncoderRecord(new DateTime(2026,1,1,12,0,0), true, "H.264 Encoder MFT") };
+                HighPerformance = "Discrete Graphics", LowPowerId = "A", HighPerformanceId = "B",
+                Encoder = new EncoderRecord(new DateTime(2026,1,1,12,0,0), true, "H.264 Encoder MFT") };
             fixture.Adapters["A"] = fixture.LowPower;
             fixture.Adapters["B"] = fixture.HighPerformance;
             for (int i = 0; i < 7; i++)
@@ -105,6 +119,13 @@ internal static class GpuUsageChecks
             check(dialog.WindowState == FormWindowState.Normal && IsWindowVisible(handle) && calls == 1,
                 $"{lang} restoring the same GPU window does not sample again");
             var policy = (ComboBox)dialog.Controls.Find("remotePolicy", true)[0];
+            var reopen = (Button)dialog.Controls.Find("restartApp", true)[0];
+            var result = (Label)dialog.Controls.Find("gpuResult", true)[0];
+            string before = result.Text;
+            combo.SelectedIndex = 1;
+            check(reopen.Enabled && result.Text != before && calls == 1, $"{lang} changing target shows a pending choice without restarting");
+            combo.SelectedIndex = 0;
+            check(reopen.Enabled && result.Text == before, $"{lang} can reopen even when the preference is already saved");
             var change = (Button)dialog.Controls.Find("changePolicy", true)[0];
             check(!change.Enabled, $"{lang} no policy change when nothing is selected");
             if (policy.Enabled)

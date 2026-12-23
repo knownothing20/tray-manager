@@ -48,6 +48,7 @@ internal static class Program
                 return 0;
             }
             bool cloudChecks = Array.IndexOf(args, "--ci") >= 0;
+            VerifyReleaseCheck();
             VerifyClock();
             VerifyAlert();
             VerifyGpuUnits();
@@ -92,6 +93,28 @@ internal static class Program
         if (!condition) throw new InvalidOperationException(message);
         _passed++;
         Console.WriteLine("PASS " + message);
+    }
+
+    private static void VerifyReleaseCheck()
+    {
+        string Package(string tag, bool draft = false, string state = "uploaded") =>
+            System.Text.Json.JsonSerializer.Serialize(new
+            {
+                tag_name = tag, draft, published_at = "2026-01-01", prerelease = true,
+                assets = new[] { new { name = "tray-manager-win-x64.zip", state } }
+            });
+        string json = "[" + string.Join(",", Package("v0.1.10"), Package("v0.1.9"),
+            Package("v2.0.0", true), Package("v3.0.0", state: "new"), Package("v4.0.0/invalid")) + "]";
+        Check(ReleaseCheck.LatestPackage(json) == new Version(0, 1, 10),
+            "update check selects the highest published Windows preview with an uploaded package");
+        Check(ReleaseCheck.LatestPackage("[" + Package("v" + ReleaseCheck.Current) + "]") == ReleaseCheck.Current,
+            "the current version matches its published tag without a fourth component");
+        try
+        {
+            ReleaseCheck.LatestPackage("[]");
+            Check(false, "empty releases must not report up to date");
+        }
+        catch (System.Text.Json.JsonException) { Check(true, "empty releases are unavailable"); }
     }
 
     private static DateTime Utc(string value) => DateTime.SpecifyKind(DateTime.Parse(value), DateTimeKind.Utc);

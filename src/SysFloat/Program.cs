@@ -36,6 +36,7 @@ namespace SysFloat
             }
 
             using var context = new TrayApplicationContext(store);
+            _ = context.CheckForUpdatesAsync(false);
             if (args.Contains("--settings") || args.Contains("--tray") || args.Contains("--windows"))
             {
                 using var open = new System.Windows.Forms.Timer { Interval = 300 };

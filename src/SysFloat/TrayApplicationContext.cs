@@ -30,6 +30,8 @@ namespace SysFloat
         private long _lastPopupAt = -1;
         private bool _closing;
         private bool _memoryCleanupBusy;
+        private bool _checkingUpdates;
+        private Version _availableUpdate;
         private ManagementDialog _gpuDialog;
         private volatile System.Collections.Generic.IReadOnlyList<GpuMemoryInfo> _latestGpus;
         private readonly ManagerPanels _manager;
@@ -207,8 +209,9 @@ namespace SysFloat
                 UpdateTrayMenuChecks(menu);
                 ShowAutoStartFeedback(actual);
             }));
+            menu.Items.Add(TrayMenuItem("menu.update", async (_, _) => await CheckForUpdatesAsync(true)));
             menu.Items.Add(TrayMenuItem("menu.about", (s, e) => MessageBox.Show(
-                "tray-manager\n" + UIStrings.Get("about.body"), UIStrings.Get("about.title"),
+                "tray-manager v" + ReleaseCheck.Current + "\n" + UIStrings.Get("about.body"), UIStrings.Get("about.title"),
                 MessageBoxButtons.OK, MessageBoxIcon.Information)));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(TrayMenuItem("menu.exit", OnExitClick));
@@ -218,6 +221,45 @@ namespace SysFloat
             menu.Opening += (s, e) => UpdateTrayMenuChecks(menu);
 
             return menu;
+        }
+
+        internal async Task CheckForUpdatesAsync(bool manual)
+        {
+            if (_closing || _checkingUpdates) return;
+            _checkingUpdates = true;
+            UpdateTrayMenuChecks(_notifyIcon.ContextMenuStrip);
+            try
+            {
+                var latest = await Task.Run(ReleaseCheck.LatestAsync);
+                if (_closing) return;
+                _availableUpdate = latest > ReleaseCheck.Current ? latest : null;
+                if (_availableUpdate == null)
+                {
+                    if (manual) MessageBox.Show(UIStrings.Format("update.current", ReleaseCheck.Current), "tray-manager");
+                    return;
+                }
+                if (!manual)
+                {
+                    _notifyIcon.ShowBalloonTip(5000, "tray-manager",
+                        UIStrings.Format("update.notice", latest), ToolTipIcon.Info);
+                    return;
+                }
+                if (MessageBox.Show(UIStrings.Format("update.prompt", ReleaseCheck.Current, latest),
+                    "tray-manager", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                        ReleaseCheck.ReleasePage + latest) { UseShellExecute = true })?.Dispose();
+                }
+            }
+            catch (Exception)
+            {
+                if (manual && !_closing) MessageBox.Show(UIStrings.Get("update.failed"), "tray-manager");
+            }
+            finally
+            {
+                _checkingUpdates = false;
+                if (!_closing) UpdateTrayMenuChecks(_notifyIcon.ContextMenuStrip);
+            }
         }
 
         private void UpdateTrayMenuChecks(ContextMenuStrip menu)
@@ -267,6 +309,12 @@ namespace SysFloat
                         }
                         item.Checked = isChecked;
                         item.Text = UIStrings.Get(key);
+                        if (key == "menu.update")
+                        {
+                            item.Enabled = !_checkingUpdates;
+                            if (_checkingUpdates) item.Text = UIStrings.Get("update.checking");
+                            else if (_availableUpdate != null) item.Text = UIStrings.Format("update.available", _availableUpdate);
+                        }
                         if (key == "menu.cleanMemory")
                         {
                             item.Enabled = !_memoryCleanupBusy;

@@ -204,7 +204,7 @@ namespace SysFloat.UI
             _contextMenu.Items.Add(new ToolStripSeparator());
 
             _contextMenu.Items.Add(MenuItem("menu.about", (s, e) => MessageBox.Show(
-                "tray-manager\n" + UIStrings.Get("about.body"), UIStrings.Get("about.title"),
+                "tray-manager v" + ReleaseCheck.Current + "\n" + UIStrings.Get("about.body"), UIStrings.Get("about.title"),
                 MessageBoxButtons.OK, MessageBoxIcon.Information)));
             _contextMenu.Items.Add(MenuItem("menu.exit", (s, e) => CloseClicked?.Invoke()));
 

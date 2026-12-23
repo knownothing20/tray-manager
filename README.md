@@ -49,7 +49,11 @@ tray-manager 是一款 Windows 桌面工具。你可以从系统托盘收起和�
 
 ### 安装与启动
 
-在仓库页面的 Releases 区下载 Windows x64 便携包。解压后运行 `tray-manager.exe`，从 Windows 通知区或其折叠区打开菜单。命令行参数 `--settings`、`--tray` 和 `--windows` 可分别打开设置、管理中心的托盘图标页和窗口页。可从主菜单开启开机自启。更新前先退出应用，再运行新目录中的程序。
+从 v0.1.5 起，Windows x64 便携版将 .NET 桌面运行时打包进 `tray-manager.exe`。解压后双击运行，换电脑只需复制这个 EXE。首次启动时，程序会将运行库解压到当前用户的临时目录。设置和窗口规则按电脑、按用户保存。
+
+右击 Windows 通知区或折叠区中的图标打开菜单。命令行参数 `--settings`、`--tray` 和 `--windows` 可分别打开设置、管理中心的托盘图标页和窗口页。将 EXE 放到固定位置后，可在菜单开启开机自启。移动程序后请关闭再开启自启，以更新路径。
+
+启动时会在后台检查 GitHub 上的 Windows 版本（包括编号预览版），离线也能使用。点击「检查更新」可手动检查，发现新版后可确认打开发布页。下载并校验压缩包后，退出程序，用新版 EXE 替换原文件即可保留快捷方式和自启路径。
 
 ### 配置导入与热键
 
@@ -67,7 +71,7 @@ tray-manager 是一款 Windows 桌面工具。你可以从系统托盘收起和�
 
 ### 构建和检查
 
-应用基于 WinForms 和 .NET 5，后者已停止官方支持。GitHub Actions 的 *Windows build* 使用 .NET SDK 5.0.408，产物附源码提交 SHA 和 SHA-256 校验表。云端以 `--ci` 运行检查。将 `desktop-verification.zip` 解压到便携包目录，可运行双 GPU 和桌面测试并生成截图。`--manager-only` 检查窗口及托盘管理，`--performance` 测量悬浮条与菜单操作。
+应用基于 WinForms 和 .NET 5，后者已停止官方支持。GitHub Actions 的 *Windows build* 使用 .NET SDK 5.0.408，产物附源码提交 SHA 和 SHA-256 校验表。云端以 `--ci` 运行检查，并在禁用全局运行时查找后验证单文件启动。将 `desktop-verification.zip` 解压到单独目录，可运行双 GPU 和桌面测试并生成截图。`--manager-only` 检查窗口及托盘管理，`--performance` 测量悬浮条与菜单操作。
 
 ### 本机资源实测
 
